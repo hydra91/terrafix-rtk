@@ -196,6 +196,8 @@ class GnssController(
     fun startNtripRover(host: String, port: Int, mountpoint: String, user: String, pass: String, ntripV2: Boolean, ggaSec: Int) {
         stopNtrip()
         ntripJob = scope.launch {
+            val ntripDemuxer = StreamDemuxer()
+            val seenTypes = linkedSetOf<Int>()
             _ntripStatus.value = NtripStatus(active = true, mode = "ROVER_CLIENT", mountpoint = mountpoint, message = "Connecting...")
             try {
                 NtripClient.streamRoverCorrections(
@@ -226,14 +228,23 @@ class GnssController(
                     },
                     onGgaSent = {
                         emitTerminal(isTx = true, text = "[NTRIP GGA SENT]")
-                        _ntripStatus.update { it.copy(message = if (it.bytesTransferred > 0) "RTCM OK (${it.bytesTransferred} B)" else "GGA terkirim, menunggu RTCM...") }
+                        _ntripStatus.update { it.copy(message = if (it.bytesTransferred > 0) it.message else "GGA terkirim, menunggu RTCM...") }
                     },
                     onRtcmBytes = { rtcm ->
                         // Write sequentially on the NTRIP IO coroutine so RTCM3 frames never arrive out-of-order on BT!
                         activeTransport?.write(rtcm)
+                        val decoded = ntripDemuxer.feed(rtcm)
+                        val rtcmCount = decoded.count { it is DemuxFrame.RtcmFrame }
+                        decoded.filterIsInstance<DemuxFrame.RtcmFrame>().forEach { seenTypes += it.messageType }
                         _ntripStatus.update {
                             val total = it.bytesTransferred + rtcm.size
-                            it.copy(bytesTransferred = total, message = "RTCM OK ($total B)")
+                            val frames = it.validRtcmFrames + rtcmCount
+                            val mtLabel = if (seenTypes.isNotEmpty()) " MT:${seenTypes.take(4).joinToString(",")}" else ""
+                            it.copy(
+                                bytesTransferred = total,
+                                validRtcmFrames = frames,
+                                message = "$total B | $frames RTCM3$mtLabel"
+                            )
                         }
                     }
                 )

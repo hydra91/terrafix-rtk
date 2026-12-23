@@ -74,6 +74,7 @@ data class NtripStatus(
     val mode: String = "IDLE", // IDLE, ROVER_CLIENT, BASE_RELAY
     val mountpoint: String = "",
     val bytesTransferred: Long = 0L,
+    val validRtcmFrames: Int = 0,
     val message: String = ""
 )
 

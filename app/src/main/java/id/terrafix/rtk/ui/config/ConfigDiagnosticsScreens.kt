@@ -1,8 +1,13 @@
 package id.terrafix.rtk.ui.config
 
 import android.annotation.SuppressLint
+import android.content.Intent
+import android.net.Uri
+import android.webkit.CookieManager
+import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -91,33 +96,51 @@ fun InstrumentInfoScreen(container: AppContainer, onBack: () -> Unit) {
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun DriversCatalogWebUiScreen(container: AppContainer, onBack: () -> Unit) {
+    val ctx = LocalContext.current
     var webUrl by remember { mutableStateOf("http://192.168.1.1") }
-    var loadUrl by remember { mutableStateOf<String?>(null) }
+    var activeUrl by remember { mutableStateOf<String?>(null) }
+    var lastLoadedUrl by remember { mutableStateOf<String?>(null) }
     val antennas by container.projectRepo.observeAntennaCatalog().collectAsState(emptyList())
 
     SubScreenScaffold("Driver, Katalog Antena & WebUI", onBack) {
         Text("Jembatan WebUI Receiver (CHCNAV i50+ / SOUTH / Hotspot HP)", fontWeight = FontWeight.Bold)
-        Text("Hubungkan Wi-Fi HP ke receiver (atau sambungkan receiver ke Hotspot HP), lalu buka WebUI langsung di sini untuk atur Base, UHF, SIM/NTRIP, dan unduh file Statik.", style = MaterialTheme.typography.bodySmall)
+        Text("Hubungkan Wi-Fi HP ke receiver, lalu buka WebUI di sini (atau buka di Chrome jika form butuh popup). Untuk mode CORS HP lewat Bluetooth, pastikan di CHCNAV WebUI Data link bukan UHF/SIM yang mengunci port.", style = MaterialTheme.typography.bodySmall)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { webUrl = "http://192.168.1.1"; loadUrl = webUrl }) { Text("CHCNAV 192.168.1.1") }
-            OutlinedButton(onClick = { webUrl = "http://192.168.10.1"; loadUrl = webUrl }) { Text("SOUTH 192.168.10.1") }
+            OutlinedButton(onClick = { webUrl = "http://192.168.1.1"; activeUrl = webUrl }) { Text("CHCNAV 192.168.1.1") }
+            OutlinedButton(onClick = { webUrl = "http://192.168.10.1"; activeUrl = webUrl }) { Text("SOUTH 192.168.10.1") }
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             OutlinedTextField(webUrl, { webUrl = it }, label = { Text("URL / IP WebUI") }, modifier = Modifier.weight(1f))
-            Button(onClick = { loadUrl = webUrl }) { Text("Buka") }
+            Button(onClick = { activeUrl = webUrl; lastLoadedUrl = null }) { Text("Buka") }
         }
-        loadUrl?.let { target ->
+        OutlinedButton(
+            onClick = { runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(webUrl))) } },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Buka WebUI di Browser Chrome HP") }
+        activeUrl?.let { target ->
             AndroidView(
-                factory = { ctx ->
-                    WebView(ctx).apply {
+                factory = { c ->
+                    WebView(c).apply {
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
+                        settings.javaScriptCanOpenWindowsAutomatically = true
+                        settings.allowContentAccess = true
+                        settings.builtInZoomControls = true
+                        settings.displayZoomControls = false
+                        CookieManager.getInstance().setAcceptCookie(true)
+                        webChromeClient = WebChromeClient()
                         webViewClient = WebViewClient()
                         loadUrl(target)
+                        lastLoadedUrl = target
                     }
                 },
-                update = { it.loadUrl(target) },
-                modifier = Modifier.fillMaxWidth().height(340.dp)
+                update = { wv ->
+                    if (lastLoadedUrl != target) {
+                        wv.loadUrl(target)
+                        lastLoadedUrl = target
+                    }
+                },
+                modifier = Modifier.fillMaxWidth().height(500.dp)
             )
         }
         HorizontalDivider()

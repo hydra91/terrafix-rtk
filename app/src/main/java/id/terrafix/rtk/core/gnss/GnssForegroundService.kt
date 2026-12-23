@@ -70,6 +70,7 @@ class GnssController(
     private var ntripJob: Job? = null
     private var baseRelaySocket: Socket? = null
     private var activeDriver: ReceiverDriver = UniversalNmeaDriver()
+    @Volatile private var lastRawGga: String? = null
 
     @Volatile var warnBaseChanges: Boolean = true
 
@@ -121,6 +122,9 @@ class GnssController(
                         when (frame) {
                             is DemuxFrame.AsciiLine -> {
                                 emitTerminal(isTx = false, text = frame.text)
+                                if (frame.text.startsWith("$") && frame.text.length > 6 && frame.text.substring(3, 6) == "GGA" && nmeaParser.verifyChecksum(frame.text)) {
+                                    lastRawGga = frame.text + "\r\n"
+                                }
                                 val parsed = nmeaParser.parseLine(frame.text, _fixState.value)
                                 val withInfo = parsed.copy(
                                     connected = true,
@@ -200,24 +204,28 @@ class GnssController(
                     ggaProvider = {
                         val s = _fixState.value
                         if (s.latDeg != 0.0 || s.lonDeg != 0.0) {
-                            val utc = s.utcTime.ifBlank {
-                                val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
-                                String.format(
-                                    java.util.Locale.US,
-                                    "%02d%02d%02d.00",
-                                    cal.get(java.util.Calendar.HOUR_OF_DAY),
-                                    cal.get(java.util.Calendar.MINUTE),
-                                    cal.get(java.util.Calendar.SECOND)
-                                )
+                            lastRawGga ?: run {
+                                val utc = s.utcTime.ifBlank {
+                                    val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
+                                    String.format(
+                                        java.util.Locale.US,
+                                        "%02d%02d%02d.00",
+                                        cal.get(java.util.Calendar.HOUR_OF_DAY),
+                                        cal.get(java.util.Calendar.MINUTE),
+                                        cal.get(java.util.Calendar.SECOND)
+                                    )
+                                }
+                                nmeaParser.formatGga(s.latDeg, s.lonDeg, s.ellipHeight, utc)
                             }
-                            nmeaParser.formatGga(s.latDeg, s.lonDeg, s.ellipHeight, utc)
                         } else null
                     },
                     onConnected = {
+                        emitTerminal(isTx = false, text = "=== NTRIP CONNECTED: $host:$port/$mountpoint ===")
                         _ntripStatus.update { it.copy(message = "CORS Connected (menunggu RTCM)") }
                         voice.announce(VoiceEvent.CORS_CONNECTED)
                     },
                     onGgaSent = {
+                        emitTerminal(isTx = true, text = "[NTRIP GGA SENT]")
                         _ntripStatus.update { it.copy(message = if (it.bytesTransferred > 0) "RTCM OK (${it.bytesTransferred} B)" else "GGA terkirim, menunggu RTCM...") }
                     },
                     onRtcmBytes = { rtcm ->

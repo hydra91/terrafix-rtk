@@ -180,11 +180,25 @@ fun MainShellScreen(container: AppContainer) {
             Screen.DriversCatalogWebUi -> DriversCatalogWebUiScreen(container, ::pop)
             Screen.RawTerminal -> RawTerminalScreen(container, ::pop)
             Screen.AdvancedConfig -> AdvancedConfigScreen(container, ::pop)
-            // Tools routes
+            // Tools routes (all 17 live!)
             Screen.InverseTool -> InverseScreen(container, ::pop)
             Screen.AreaTool -> AreaToolScreen(container, ::pop)
             Screen.TransformationTool -> TransformationScreen(container, ::pop)
             Screen.AngleConversionTool -> AngleConversionScreen(::pop)
+            Screen.AreaSubdivisionTool -> AreaSubdivisionScreen(container, ::pop)
+            Screen.PlotDeedTool -> PlotDeedScreen(container, ::pop)
+            Screen.IntersectionTool -> IntersectionScreen(container, ::pop)
+            is Screen.PointLineOffsetTool -> PointToLineAndOffsetScreen(container, screen.isOffset, ::pop)
+            is Screen.DeflRotBisectTool -> DeflectionRotationBisectScreen(screen.mode, ::pop)
+            is Screen.DivideOrAverageTool -> DivideLineAndAverageScreen(container, screen.isAverage, ::pop)
+            is Screen.VolParamAdjTool -> VolumesAndMapAdjScreen(container, screen.mode, ::pop)
+            // Advanced Project & Survey routes
+            Screen.CadView -> CadViewScreen(container, ::pop)
+            is Screen.ControlVerifiedSurvey -> ControlAndVerifiedSurveyScreen(container, screen.isVerified, ::pop)
+            Screen.VisualSurvey -> VisualSurveyScreen(container, ::pop)
+            is Screen.SurfacesScreen -> SurfacesAndStakeoutScreen(container, screen.isStakeout, ::pop)
+            is Screen.RoadsScreen -> RoadsAndSideslopeScreen(container, screen.mode, ::pop)
+            Screen.FoundationStakeout -> FoundationStakeoutScreen(container, ::pop)
             // Drawer routes
             Screen.SoftwareSettings -> SoftwareSettingsScreen(container, ::pop)
             Screen.BackupRestore -> BackupRestoreScreen(container, ::pop)
@@ -255,8 +269,8 @@ private fun buildTabTiles(tab: MainTab, s: AppStrings, push: (Screen) -> Unit): 
             MenuTile(s.mSinglePointLoc, Icons.Default.PinDrop, amber) { push(Screen.SinglePointLoc) },
             MenuTile(s.mPoints, Icons.Default.ScatterPlot, teal) { push(Screen.Points) },
             MenuTile(s.mLinesArcs, Icons.Default.Timeline, teal) { push(Screen.LinesArcs) },
-            MenuTile(s.mSurfaces, Icons.Default.Terrain, blue, p2) { push(Screen.Phase2Preview(s.mSurfaces, "Delaunay TIN & DTM Surface Builder (Fase 2)")) },
-            MenuTile(s.mRoads, Icons.Default.AddRoad, blue, p2) { push(Screen.Phase2Preview(s.mRoads, "Alignment Jalan Horizontal/Vertikal & Cross-Section (Fase 2)")) },
+            MenuTile(s.mSurfaces, Icons.Default.Terrain, teal) { push(Screen.SurfacesScreen(isStakeout = false)) },
+            MenuTile(s.mRoads, Icons.Default.AddRoad, teal) { push(Screen.RoadsScreen("DESIGN")) },
             MenuTile(s.mImages, Icons.Default.PhotoCamera, teal) { push(Screen.Images) },
             MenuTile(s.mCodes, Icons.Default.Label, teal) { push(Screen.Codes) },
             MenuTile(s.mLayers, Icons.Default.Layers, teal) { push(Screen.Layers) },
@@ -267,20 +281,20 @@ private fun buildTabTiles(tab: MainTab, s: AppStrings, push: (Screen) -> Unit): 
         MainTab.SURVEY -> listOf(
             MenuTile(s.mMapSurvey, Icons.Default.Map, teal) { push(Screen.MapSurvey) },
             MenuTile(s.mPointSurvey, Icons.Default.AddLocationAlt, teal) { push(Screen.PointSurvey) },
-            MenuTile(s.mVisualSurvey, Icons.Default.CameraAlt, blue, p2) { push(Screen.Phase2Preview(s.mVisualSurvey, "Kamera HP + Kompas Azimuth Overlay & Offset (Fase 2)")) },
-            MenuTile(s.mControlSurvey, Icons.Default.ChangeHistory, blue, p2) { push(Screen.Phase2Preview(s.mControlSurvey, "Observasi Titik Kontrol Multi-Epoch & Multi-Round (Fase 2)")) },
-            MenuTile(s.mVerifiedSurvey, Icons.Default.Verified, blue, p2) { push(Screen.Phase2Preview(s.mVerifiedSurvey, "Survei Verifikasi Ganda & Cek BM (Fase 2)")) },
+            MenuTile(s.mVisualSurvey, Icons.Default.CameraAlt, teal) { push(Screen.VisualSurvey) },
+            MenuTile(s.mControlSurvey, Icons.Default.ChangeHistory, teal) { push(Screen.ControlVerifiedSurvey(isVerified = false)) },
+            MenuTile(s.mVerifiedSurvey, Icons.Default.Verified, teal) { push(Screen.ControlVerifiedSurvey(isVerified = true)) },
             MenuTile(s.mPointStakeout, Icons.Default.Flag, amber) { push(Screen.PointStakeout()) },
             MenuTile(s.mLineArcStakeout, Icons.Default.LinearScale, amber) { push(Screen.LineArcStakeout()) },
-            MenuTile(s.mSurfaceStakeout, Icons.Default.Landscape, blue, p2) { push(Screen.Phase2Preview(s.mSurfaceStakeout, "Cut/Fill Elevasi Permukaan TIN (Fase 2)")) },
+            MenuTile(s.mSurfaceStakeout, Icons.Default.Landscape, amber) { push(Screen.SurfacesScreen(isStakeout = true)) },
             MenuTile(s.mAreaSurvey, Icons.Default.CropSquare, teal) { push(Screen.AreaSurvey) },
-            MenuTile(s.mCadView, Icons.Default.Architecture, blue, p2) { push(Screen.Phase2Preview(s.mCadView, "Viewer CAD DXF 50k+ Entitas & Snap Stakeout (Fase 2)")) },
-            MenuTile(s.mRoadStakeout, Icons.Default.EditRoad, blue, p2) { push(Screen.Phase2Preview(s.mRoadStakeout, "Stakeout Centerline & Superelevasi Jalan (Fase 2)")) },
+            MenuTile(s.mCadView, Icons.Default.Architecture, teal) { push(Screen.CadView) },
+            MenuTile(s.mRoadStakeout, Icons.Default.EditRoad, amber) { push(Screen.RoadsScreen("STAKE")) },
             MenuTile(s.mSiteCalibration, Icons.Default.Transform, amber) { push(Screen.SiteCalibration) },
             MenuTile(s.mBaseShift, Icons.Default.CellTower, amber) { push(Screen.BaseCorsShift(isCors = false)) },
             MenuTile(s.mCorsShift, Icons.Default.SwapHoriz, amber) { push(Screen.BaseCorsShift(isCors = true)) },
-            MenuTile(s.mSideslopeStakeout, Icons.Default.SignalCellularAlt, blue, p2) { push(Screen.Phase2Preview(s.mSideslopeStakeout, "Stakeout Kemiringan Lereng Cut/Fill (Fase 2)")) },
-            MenuTile(s.mFoundationStakeout, Icons.Default.GridOn, blue, p2) { push(Screen.Phase2Preview(s.mFoundationStakeout, "Grid Pondasi & As Bangunan (Fase 2)")) },
+            MenuTile(s.mSideslopeStakeout, Icons.Default.SignalCellularAlt, amber) { push(Screen.RoadsScreen("SIDE")) },
+            MenuTile(s.mFoundationStakeout, Icons.Default.GridOn, amber) { push(Screen.FoundationStakeout) },
             MenuTile(s.mMore, Icons.Default.AddCircleOutline, TerraFixColors.OfflineGray) { push(Screen.MapSurvey) }
         )
         MainTab.CONFIG -> listOf(
@@ -300,19 +314,19 @@ private fun buildTabTiles(tab: MainTab, s: AppStrings, push: (Screen) -> Unit): 
             MenuTile(s.mArea, Icons.Default.SquareFoot, teal) { push(Screen.AreaTool) },
             MenuTile(s.mTransformation, Icons.Default.CompareArrows, teal) { push(Screen.TransformationTool) },
             MenuTile(s.mAngleConversion, Icons.Default.CompassCalibration, teal) { push(Screen.AngleConversionTool) },
-            MenuTile(s.mMapAdjustment, Icons.Default.OpenWith, blue, p2) { push(Screen.Phase2Preview(s.mMapAdjustment, "Translasi/Rotasi/Skala Peta (Fase 2)")) },
-            MenuTile(s.mVolumes, Icons.Default.ViewInAr, blue, p2) { push(Screen.Phase2Preview(s.mVolumes, "Hitung Volume Cut/Fill & Stockpile m³ (Fase 2)")) },
-            MenuTile(s.mPlotDeed, Icons.Default.EditLocationAlt, blue, p2) { push(Screen.Phase2Preview(s.mPlotDeed, "Plot Poligon Ukur & Koreksi Bowditch (Fase 2)")) },
-            MenuTile(s.mAreaSubdivision, Icons.Default.GridView, blue, p2) { push(Screen.Phase2Preview(s.mAreaSubdivision, "Pemecahan Bidang Tanah Target Luas m² (Fase 2)")) },
-            MenuTile(s.mParamCalc, Icons.Default.Functions, blue, p2) { push(Screen.Phase2Preview(s.mParamCalc, "Hitung Parameter Helmert 4 & 7 Parameter (Fase 2)")) },
-            MenuTile(s.mPointToLine, Icons.Default.Height, blue, p2) { push(Screen.Phase2Preview(s.mPointToLine, "Jarak Tegak Lurus Titik ke Garis (Fase 2)")) },
-            MenuTile(s.mOffsetDist, Icons.Default.TurnRight, blue, p2) { push(Screen.Phase2Preview(s.mOffsetDist, "Hitung Titik dari Station & Offset (Fase 2)")) },
-            MenuTile(s.mDeflection, Icons.Default.CallSplit, blue, p2) { push(Screen.Phase2Preview(s.mDeflection, "Hitung Sudut Defleksi A-B-C (Fase 2)")) },
-            MenuTile(s.mRotation, Icons.Default.RotateRight, blue, p2) { push(Screen.Phase2Preview(s.mRotation, "Rotasi Titik terhadap Pivot (Fase 2)")) },
-            MenuTile(s.mIntersection, Icons.Default.Add, blue, p2) { push(Screen.Phase2Preview(s.mIntersection, "4 Metode Perpotongan COGO (Fase 2)")) },
-            MenuTile(s.mBisectAngle, Icons.Default.CallMerge, blue, p2) { push(Screen.Phase2Preview(s.mBisectAngle, "Garis Bagi Sudut (Fase 2)")) },
-            MenuTile(s.mDivideLine, Icons.Default.ContentCut, blue, p2) { push(Screen.Phase2Preview(s.mDivideLine, "Bagi Garis/Busur N Segmen atau Interval (Fase 2)")) },
-            MenuTile(s.mPointAverage, Icons.Default.Functions, blue, p2) { push(Screen.Phase2Preview(s.mPointAverage, "Rata-rata Observasi Titik & Residual (Fase 2)")) }
+            MenuTile(s.mMapAdjustment, Icons.Default.OpenWith, teal) { push(Screen.VolParamAdjTool("ADJ")) },
+            MenuTile(s.mVolumes, Icons.Default.ViewInAr, teal) { push(Screen.VolParamAdjTool("VOL")) },
+            MenuTile(s.mPlotDeed, Icons.Default.EditLocationAlt, teal) { push(Screen.PlotDeedTool) },
+            MenuTile(s.mAreaSubdivision, Icons.Default.GridView, amber) { push(Screen.AreaSubdivisionTool) },
+            MenuTile(s.mParamCalc, Icons.Default.Functions, teal) { push(Screen.VolParamAdjTool("PARAM")) },
+            MenuTile(s.mPointToLine, Icons.Default.Height, teal) { push(Screen.PointLineOffsetTool(isOffset = false)) },
+            MenuTile(s.mOffsetDist, Icons.Default.TurnRight, teal) { push(Screen.PointLineOffsetTool(isOffset = true)) },
+            MenuTile(s.mDeflection, Icons.Default.CallSplit, teal) { push(Screen.DeflRotBisectTool("DEFL")) },
+            MenuTile(s.mRotation, Icons.Default.RotateRight, teal) { push(Screen.DeflRotBisectTool("ROT")) },
+            MenuTile(s.mIntersection, Icons.Default.Add, amber) { push(Screen.IntersectionTool) },
+            MenuTile(s.mBisectAngle, Icons.Default.CallMerge, teal) { push(Screen.DeflRotBisectTool("BISECT")) },
+            MenuTile(s.mDivideLine, Icons.Default.ContentCut, teal) { push(Screen.DivideOrAverageTool(isAverage = false)) },
+            MenuTile(s.mPointAverage, Icons.Default.Functions, teal) { push(Screen.DivideOrAverageTool(isAverage = true)) }
         )
     }
 }

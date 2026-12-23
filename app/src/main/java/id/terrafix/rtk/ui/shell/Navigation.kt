@@ -32,11 +32,25 @@ sealed interface Screen {
     data object DriversCatalogWebUi : Screen
     data object RawTerminal : Screen
     data object AdvancedConfig : Screen
-    // Tools (Phase 1)
+    // Tools (Full 17 COGO suite)
     data object InverseTool : Screen
     data object AreaTool : Screen
     data object TransformationTool : Screen
     data object AngleConversionTool : Screen
+    data object AreaSubdivisionTool : Screen
+    data object PlotDeedTool : Screen
+    data object IntersectionTool : Screen
+    data class PointLineOffsetTool(val isOffset: Boolean) : Screen
+    data class DeflRotBisectTool(val mode: String) : Screen
+    data class DivideOrAverageTool(val isAverage: Boolean) : Screen
+    data class VolParamAdjTool(val mode: String) : Screen
+    // Advanced Project & Survey
+    data object CadView : Screen
+    data class ControlVerifiedSurvey(val isVerified: Boolean) : Screen
+    data object VisualSurvey : Screen
+    data class SurfacesScreen(val isStakeout: Boolean) : Screen
+    data class RoadsScreen(val mode: String) : Screen
+    data object FoundationStakeout : Screen
     // Drawer Settings
     data object SoftwareSettings : Screen
     data object BackupRestore : Screen

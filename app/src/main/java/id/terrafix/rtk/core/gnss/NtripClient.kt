@@ -46,7 +46,7 @@ object NtripClient {
                 val token = Base64.getEncoder().encodeToString("$user:$pass".toByteArray())
                 append("Authorization: Basic $token\r\n")
             }
-            append("Connection: close\r\n\r\n")
+            append("Accept: */*\r\n\r\n")
         }
     }
 
@@ -96,14 +96,19 @@ object NtripClient {
             out.write(buildClientRequest(host, mountpoint, user, pass, ntripV2).toByteArray())
             out.flush()
 
-            // Read HTTP/ICY response header
+            // Read full HTTP/ICY response headers (handle both "ICY 200 OK\r\n" and multi-line HTTP headers ending in \r\n\r\n)
             val headerBuf = StringBuilder()
             val single = ByteArray(1)
-            while (headerBuf.length < 2048) {
-                if (inp.read(single) <= 0) error("NTRIP closed during handshake")
+            s.soTimeout = 4000
+            while (headerBuf.length < 4096) {
+                val r = try { inp.read(single) } catch (_: java.net.SocketTimeoutException) { break }
+                if (r <= 0) error("NTRIP closed during handshake")
                 headerBuf.append(single[0].toInt().toChar())
-                if (headerBuf.endsWith("\r\n\r\n") || headerBuf.endsWith("ICY 200 OK\r\n")) break
+                if (headerBuf.endsWith("\r\n\r\n")) break
+                // Pure NTRIP 1.0 casters sometimes send only "ICY 200 OK\r\n" followed directly by 0xD3 RTCM
+                if (headerBuf.toString() == "ICY 200 OK\r\n" && inp.available() == 0) break
             }
+            s.soTimeout = 20_000
             val hdr = headerBuf.toString()
             if (!isHandshakeSuccess(hdr)) {
                 val reason = if (hdr.contains("SOURCETABLE", ignoreCase = true)) {

@@ -1,0 +1,313 @@
+package id.terrafix.rtk.ui.shell
+
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import id.terrafix.rtk.AppContainer
+import id.terrafix.rtk.core.gnss.VoiceMode
+import id.terrafix.rtk.core.gnss.VoicePack
+import id.terrafix.rtk.core.io.BackupManager
+import id.terrafix.rtk.core.io.DeploymentSnapshot
+import id.terrafix.rtk.ui.theme.AppLanguage
+import id.terrafix.rtk.ui.theme.ThemeMode
+import id.terrafix.rtk.ui.theme.ThemeStyle
+import kotlinx.coroutines.launch
+import java.io.File
+import java.time.Instant
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SubScreenScaffold(title: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(title, fontWeight = FontWeight.Bold) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.secondary,
+                    titleContentColor = MaterialTheme.colorScheme.onSecondary,
+                    navigationIconContentColor = MaterialTheme.colorScheme.onSecondary
+                )
+            )
+        }
+    ) { pad ->
+        Column(
+            modifier = Modifier
+                .padding(pad)
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            content = content
+        )
+    }
+}
+
+@Composable
+fun SoftwareSettingsScreen(container: AppContainer, onBack: () -> Unit) {
+    val s by container.activeSettings.collectAsState()
+    val scope = rememberCoroutineScope()
+    var opName by remember(s.operatorName) { mutableStateOf(s.operatorName) }
+    var prefix by remember(s.pointPrefix) { mutableStateOf(s.pointPrefix) }
+    var maxHrms by remember(s.maxHrms) { mutableStateOf(s.maxHrms.toString()) }
+    var maxVrms by remember(s.maxVrms) { mutableStateOf(s.maxVrms.toString()) }
+    var maxPdop by remember(s.maxPdop) { mutableStateOf(s.maxPdop.toString()) }
+
+    SubScreenScaffold("Pengaturan Aplikasi", onBack) {
+        OutlinedTextField(opName, { opName = it }, label = { Text("Nama Operator") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(prefix, { prefix = it }, label = { Text("Prefix Nama Titik (auto-increment)") }, modifier = Modifier.fillMaxWidth())
+        Text("Bahasa / Language", fontWeight = FontWeight.SemiBold)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(s.language == AppLanguage.ID, { scope.launch { container.settingsRepo.update { it.copy(language = AppLanguage.ID) } } }, label = { Text("Bahasa Indonesia") })
+            FilterChip(s.language == AppLanguage.EN, { scope.launch { container.settingsRepo.update { it.copy(language = AppLanguage.EN) } } }, label = { Text("English") })
+        }
+        Text("Urutan Koordinat", fontWeight = FontWeight.SemiBold)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("N,E,Z", "E,N,Z", "LAT,LON,H").forEach { ord ->
+                FilterChip(s.coordOrder == ord, { scope.launch { container.settingsRepo.update { it.copy(coordOrder = ord) } } }, label = { Text(ord) })
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Wajib RTK FIXED saat rekam titik", Modifier.weight(1f))
+            Switch(s.requireFixedOnly, { v -> scope.launch { container.settingsRepo.update { it.copy(requireFixedOnly = v) } } })
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(maxHrms, { maxHrms = it }, label = { Text("Max HRMS (m)") }, modifier = Modifier.weight(1f))
+            OutlinedTextField(maxVrms, { maxVrms = it }, label = { Text("Max VRMS (m)") }, modifier = Modifier.weight(1f))
+            OutlinedTextField(maxPdop, { maxPdop = it }, label = { Text("Max PDOP") }, modifier = Modifier.weight(1f))
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Layar tetap menyala saat survei", Modifier.weight(1f))
+            Switch(s.keepScreenOn, { v -> scope.launch { container.settingsRepo.update { it.copy(keepScreenOn = v) } } })
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Tombol Volume Bawah = Ukur Titik", Modifier.weight(1f))
+            Switch(s.volumeKeyMeasure, { v -> scope.launch { container.settingsRepo.update { it.copy(volumeKeyMeasure = v) } } })
+        }
+        Button(
+            onClick = {
+                scope.launch {
+                    container.settingsRepo.update {
+                        it.copy(
+                            operatorName = opName.ifBlank { "Surveyor" },
+                            pointPrefix = prefix.ifBlank { "PT" },
+                            maxHrms = maxHrms.toDoubleOrNull() ?: it.maxHrms,
+                            maxVrms = maxVrms.toDoubleOrNull() ?: it.maxVrms,
+                            maxPdop = maxPdop.toDoubleOrNull() ?: it.maxPdop
+                        )
+                    }
+                }
+                onBack()
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Simpan Pengaturan") }
+    }
+}
+
+@Composable
+fun AudioPromptScreen(container: AppContainer, onBack: () -> Unit) {
+    val s by container.activeSettings.collectAsState()
+    val scope = rememberCoroutineScope()
+    val curMode = runCatching { VoiceMode.valueOf(s.voiceMode) }.getOrDefault(VoiceMode.VOICE)
+    val curPack = runCatching { VoicePack.valueOf(s.voicePack) }.getOrDefault(VoicePack.SURVEYOR_SHORT)
+
+    SubScreenScaffold("Suara & Audio Prompt", onBack) {
+        Text("Mode Audio", fontWeight = FontWeight.SemiBold)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            VoiceMode.entries.forEach { m ->
+                FilterChip(curMode == m, { scope.launch { container.settingsRepo.update { it.copy(voiceMode = m.name) } } }, label = { Text(m.name) })
+            }
+        }
+        Text("Gaya Suara (Voice Pack)", fontWeight = FontWeight.SemiBold)
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(
+                VoicePack.SURVEYOR_SHORT to "Surveyor Short (\"BT Success\", \"Single\", \"Float\", \"Fix\")",
+                VoicePack.INDONESIAN to "Bahasa Indonesia (\"Bluetooth tersambung\", \"Fix\", \"Titik tersimpan\")",
+                VoicePack.ENGLISH to "English (\"Bluetooth connected\", \"RTK Fixed\", \"Point saved\")"
+            ).forEach { (pack, label) ->
+                FilterChip(curPack == pack, { scope.launch { container.settingsRepo.update { it.copy(voicePack = pack.name) } } }, label = { Text(label) })
+            }
+        }
+        Text("Filter Anti-Spam Flicker: ${s.voiceDebounceMs} ms", fontWeight = FontWeight.SemiBold)
+        Slider(
+            value = s.voiceDebounceMs.toFloat(),
+            onValueChange = { v -> scope.launch { container.settingsRepo.update { it.copy(voiceDebounceMs = v.toLong()) } } },
+            valueRange = 500f..5000f,
+            steps = 8
+        )
+        Button(
+            onClick = { container.voiceEngine.testVoice(curPack, curMode) },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Tes Suara (BT Success, Single, Float, Fix)") }
+    }
+}
+
+@Composable
+fun InterfaceStyleScreen(container: AppContainer, onBack: () -> Unit) {
+    val s by container.activeSettings.collectAsState()
+    val scope = rememberCoroutineScope()
+    SubScreenScaffold("Gaya Tampilan", onBack) {
+        Text("Tata Letak Menu", fontWeight = FontWeight.SemiBold)
+        ThemeStyle.entries.forEach { st ->
+            FilterChip(s.themeStyle == st, { scope.launch { container.settingsRepo.update { it.copy(themeStyle = st) } } }, label = { Text(st.name.replace('_', ' ')) })
+        }
+        Text("Tema Warna", fontWeight = FontWeight.SemiBold)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ThemeMode.entries.forEach { tm ->
+                FilterChip(s.themeMode == tm, { scope.launch { container.settingsRepo.update { it.copy(themeMode = tm) } } }, label = { Text(tm.name) })
+            }
+        }
+    }
+}
+
+@Composable
+fun BackupRestoreScreen(container: AppContainer, onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var status by remember { mutableStateOf("") }
+
+    val exportZip = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            runCatching {
+                val snap = DeploymentSnapshot(
+                    schemaVersion = 1,
+                    exportedAtIso = Instant.now().toString(),
+                    projectsJson = container.db.projectDao().getAllOnce().joinToString("\n"),
+                    pointsJson = container.db.surveyPointDao().getAllOnce().joinToString("\n"),
+                    linesJson = "",
+                    codesJson = container.db.featureCodeDao().getAllOnce().joinToString("\n"),
+                    ntripJson = container.db.configCatalogDao().getNtripOnce().joinToString("\n"),
+                    receiversJson = container.db.configCatalogDao().getReceiversOnce().joinToString("\n"),
+                    settingsJson = container.activeSettings.value.toString()
+                )
+                ctx.contentResolver.openOutputStream(uri)?.use { BackupManager.writeZip(snap, it) }
+            }.onSuccess { status = "Backup ZIP berhasil disimpan!" }
+                .onFailure { status = "Gagal backup: ${it.message}" }
+        }
+    }
+
+    val importZip = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val res = runCatching {
+                ctx.contentResolver.openInputStream(uri)?.use { BackupManager.readAndValidateZip(it) }
+                    ?: Result.failure(IllegalStateException("Cannot open stream"))
+            }.getOrElse { Result.failure(it) }
+            status = res.fold(
+                onSuccess = { "Backup valid (${it.exportedAtIso}) — CRC lolos verifikasi." },
+                onFailure = { "Restore dibatalkan (file rusak/tidak valid): ${it.message}" }
+            )
+        }
+    }
+
+    SubScreenScaffold("Backup, Sync & Bagikan Tim", onBack) {
+        Text("Simpan seluruh proyek, profil NTRIP, kode fitur, dan profil receiver ke satu file ZIP portabel (bisa dikirim via WhatsApp/USB/Drive tanpa cloud berbayar).")
+        Button(onClick = { exportZip.launch("TerraFix_Backup.zip") }, modifier = Modifier.fillMaxWidth()) {
+            Text("Ekspor Backup Deployment (.zip)")
+        }
+        OutlinedButton(onClick = { importZip.launch(arrayOf("application/zip", "*/*")) }, modifier = Modifier.fillMaxWidth()) {
+            Text("Validasi & Impor Backup (.zip)")
+        }
+        OutlinedButton(
+            onClick = {
+                val p = container.activeProject.value
+                val text = "TerraFix Team Share\nProject: ${p?.name}\nCRS: ${container.activeCrs.value.name}"
+                ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Bagikan ke Tim"))
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Bagikan Ringkasan Proyek / CRS ke Tim") }
+        if (status.isNotEmpty()) Text(status, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Medium)
+    }
+}
+
+@Composable
+fun LocalizationPackagesScreen(container: AppContainer, onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val crs by container.activeCrs.collectAsState()
+    var status by remember { mutableStateOf("") }
+
+    val pickGeoid = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            runCatching {
+                val dest = File(ctx.filesDir, "geoid_${System.currentTimeMillis()}.gtx")
+                ctx.contentResolver.openInputStream(uri)?.use { inp -> dest.outputStream().use { inp.copyTo(it) } }
+                val proj = container.activeProject.value ?: return@launch
+                container.projectRepo.updateProjectCrsAndRecompute(proj.id, crs.copy(geoidGridPath = dest.absolutePath))
+            }.onSuccess { status = "File Geoid berhasil dimuat & elevasi dihitung ulang." }
+                .onFailure { status = "Gagal memuat Geoid: ${it.message}" }
+        }
+    }
+
+    SubScreenScaffold("Paket Geoid & Lokalisasi", onBack) {
+        Text("CRS Aktif: ${crs.name}", fontWeight = FontWeight.SemiBold)
+        Text("Geoid Grid: ${crs.geoidGridPath ?: "Tidak aktif (Tinggi Ellipsoid / Kalibrasi BM)"}")
+        Button(onClick = { pickGeoid.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) {
+            Text("Impor File Geoid (.gtx INAGEOID2020 / .asc)")
+        }
+        if (crs.geoidGridPath != null) {
+            OutlinedButton(
+                onClick = {
+                    scope.launch {
+                        val proj = container.activeProject.value ?: return@launch
+                        container.projectRepo.updateProjectCrsAndRecompute(proj.id, crs.copy(geoidGridPath = null))
+                        status = "Geoid dimatikan (kembali ke tinggi ellipsoid)."
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Hapus Geoid Grid") }
+        }
+        if (status.isNotEmpty()) Text(status, color = MaterialTheme.colorScheme.primary)
+    }
+}
+
+@Composable
+fun FieldGuideScreen(onBack: () -> Unit) {
+    SubScreenScaffold("Panduan Lapangan Offline", onBack) {
+        Text("1. Koneksi CHCNAV (i50 / i73 / i83 / i90 / i93)", fontWeight = FontWeight.Bold)
+        Text("• Pasangkan Bluetooth HP dengan receiver CHCNAV lalu pilih di menu Hubungkan Alat.\n• Pilih driver CHCNAV i50+. Jika tidak ada data NMEA setelah dipakai LandStar 8, buka Terminal Raw lalu tekan 'Bangunkan NMEA'.\n• Untuk setting Radio UHF internal / Base / Statik / Hotspot HP, hubungkan Wi-Fi HP ke hotspot CHCNAV lalu buka menu Driver & WebUI -> http://192.168.1.1.")
+        HorizontalDivider()
+        Text("2. Koneksi SOUTH (Galaxy G1/G3/G7/Inno7)", fontWeight = FontWeight.Bold)
+        Text("• Pilih driver SOUTH (#SIC Protocol). Menu GNSS Rover (UHF/NTRIP), GNSS Base, dan Rekam Statik langsung mengirim perintah #SIC ke alat.\n• WebUI Wi-Fi SOUTH tersedia di http://192.168.10.1.")
+        HorizontalDivider()
+        Text("3. Sistem Koordinat Indonesia (TM-3° DGN95 & UTM)", fontWeight = FontWeight.Bold)
+        Text("• Semua zona TM-3° BPN (46.1–54.2) dan UTM (46N–54S) sudah tersedia di Proyek -> Sistem Koordinat.\n• Setiap titik ukur GNSS menyimpan koordinat mentah WGS84, sehingga ubah zona/kalibrasi otomatis menghitung ulang titik ukur tanpa merusak titik patok BM desain.")
+    }
+}
+
+@Composable
+fun DiagnosticsLogScreen(container: AppContainer, onBack: () -> Unit) {
+    val s by container.activeSettings.collectAsState()
+    val scope = rememberCoroutineScope()
+    var url by remember(s.uploadPositionUrl) { mutableStateOf(s.uploadPositionUrl) }
+    val fix by container.gnss.fixState.collectAsState()
+
+    SubScreenScaffold("Diagnostik & Log", onBack) {
+        Text("Status GNSS: ${if (fix.connected) fix.transportLabel else "Offline"} | Fix: ${fix.fixQuality}")
+        Text("Base ID: ${fix.baseStationId.ifEmpty { "-" }} | Sat: ${fix.satUsed}/${fix.satInView}")
+        HorizontalDivider()
+        Text("Kirim Posisi Opsional (Webhook/TCP)", fontWeight = FontWeight.SemiBold)
+        OutlinedTextField(url, { url = it }, label = { Text("URL Endpoint (opsional)") }, modifier = Modifier.fillMaxWidth())
+        Button(onClick = { scope.launch { container.settingsRepo.update { it.copy(uploadPositionUrl = url) } } }) {
+            Text("Simpan URL")
+        }
+    }
+}

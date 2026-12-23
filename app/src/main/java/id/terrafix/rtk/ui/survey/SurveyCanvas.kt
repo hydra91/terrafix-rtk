@@ -12,12 +12,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
-import id.terrafix.rtk.core.geodesy.GridCoord
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import id.terrafix.rtk.core.geodesy.*
 import id.terrafix.rtk.core.io.DxfCodec
 import id.terrafix.rtk.core.io.DxfDocument
 import id.terrafix.rtk.data.local.LineArcEntity
 import id.terrafix.rtk.data.local.SurveyPointEntity
 import id.terrafix.rtk.ui.theme.TerraFixColors
+import kotlinx.coroutines.launch
+import kotlin.math.*
 
 @Composable
 fun SurveyCanvas(
@@ -27,10 +32,20 @@ fun SurveyCanvas(
     liveGrid: GridCoord? = null,
     stakeTarget: GridCoord? = null,
     areaPolygon: List<GridCoord> = emptyList(),
+    crs: CoordinateSystemConfig? = null,
+    basemap: BasemapLayer = BasemapLayer.ESRI_SATELLITE,
+    recenterTrigger: Int = 0,
     modifier: Modifier = Modifier
 ) {
-    var scalePxPerMeter by remember { mutableStateOf(6f) }
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var scalePxPerMeter by remember { mutableStateOf(4f) }
     var panOffset by remember { mutableStateOf(Offset.Zero) }
+    var tileVersion by remember { mutableStateOf(0) }
+
+    LaunchedEffect(recenterTrigger) {
+        if (recenterTrigger > 0) panOffset = Offset.Zero
+    }
 
     val anchor = remember(liveGrid, points.size) {
         when {
@@ -40,17 +55,28 @@ fun SurveyCanvas(
         }
     }
 
+    val anchorWgs = remember(anchor, crs) {
+        if (crs != null && (anchor.north != 0.0 || anchor.east != 0.0)) {
+            runCatching { GeodesyEngine.gridToWgs84(anchor, crs) }.getOrNull()
+                ?.takeIf { it.latDeg in -85.0..85.0 && it.lonDeg in -180.0..180.0 }
+        } else null
+    }
+
     Box(
         modifier = modifier
             .background(Color(0xFFF1F5F9))
             .pointerInput(Unit) {
                 detectTransformGestures { _, pan, zoom, _ ->
-                    scalePxPerMeter = (scalePxPerMeter * zoom).coerceIn(0.2f, 250f)
+                    scalePxPerMeter = (scalePxPerMeter * zoom).coerceIn(0.15f, 250f)
                     panOffset += pan
                 }
             }
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
+            // Read tileVersion so newly fetched tiles trigger redraw
+            @Suppress("UNUSED_VARIABLE")
+            val v = tileVersion
+
             val cx = size.width / 2f + panOffset.x
             val cy = size.height / 2f + panOffset.y
             fun toScreen(g: GridCoord): Offset {
@@ -59,38 +85,85 @@ fun SurveyCanvas(
                 return Offset(cx + dx, cy + dy)
             }
 
-            // Metric offline coordinate grid
+            // Online/Cached Basemap Tiles (Esri Satellite / Google Hybrid / Google Maps / OSM)
+            if (basemap != BasemapLayer.OFFLINE_GRID && anchorWgs != null && crs != null) {
+                val cosLat = cos(Math.toRadians(anchorWgs.latDeg)).coerceAtLeast(0.1)
+                val targetMetersPerPx = 1.0 / scalePxPerMeter.toDouble()
+                val rawZoom = ln(156543.03392 * cosLat / targetMetersPerPx) / ln(2.0)
+                val z = rawZoom.roundToInt().coerceIn(11, 19)
+                val maxTile = (1 shl z) - 1
+
+                val centerGrid = GridCoord(
+                    anchor.north + (panOffset.y / scalePxPerMeter),
+                    anchor.east - (panOffset.x / scalePxPerMeter),
+                    anchor.elev
+                )
+                val centerWgs = runCatching { GeodesyEngine.gridToWgs84(centerGrid, crs) }.getOrNull() ?: anchorWgs
+                val (txCenter, tyCenter) = TileCacheManager.latLonToTileDouble(centerWgs.latDeg, centerWgs.lonDeg, z)
+                val tx0 = floor(txCenter).toInt()
+                val ty0 = floor(tyCenter).toInt()
+
+                for (tx in (tx0 - 2)..(tx0 + 2)) {
+                    for (ty in (ty0 - 2)..(ty0 + 2)) {
+                        if (tx !in 0..maxTile || ty !in 0..maxTile) continue
+                        val (latNW, lonNW) = TileCacheManager.tileToLatLon(tx.toDouble(), ty.toDouble(), z)
+                        val (latSE, lonSE) = TileCacheManager.tileToLatLon((tx + 1).toDouble(), (ty + 1).toDouble(), z)
+                        val nwGrid = GeodesyEngine.wgs84ToGrid(GeodeticCoord(latNW, lonNW, 0.0), crs, AntennaReduction(poleHeight = 0.0))
+                        val seGrid = GeodesyEngine.wgs84ToGrid(GeodeticCoord(latSE, lonSE, 0.0), crs, AntennaReduction(poleHeight = 0.0))
+                        val pNW = toScreen(nwGrid)
+                        val pSE = toScreen(seGrid)
+                        val w = (pSE.x - pNW.x).roundToInt().coerceAtLeast(1)
+                        val h = (pSE.y - pNW.y).roundToInt().coerceAtLeast(1)
+                        if (pNW.x + w < 0 || pNW.x > size.width || pNW.y + h < 0 || pNW.y > size.height) continue
+
+                        val bmp = TileCacheManager.getMemory(basemap, z, tx, ty)
+                        if (bmp != null) {
+                            drawImage(
+                                image = bmp,
+                                dstOffset = IntOffset(pNW.x.roundToInt(), pNW.y.roundToInt()),
+                                dstSize = IntSize(w + 1, h + 1)
+                            )
+                        } else {
+                            scope.launch {
+                                if (TileCacheManager.loadTile(ctx, basemap, z, tx, ty) != null) {
+                                    tileVersion++
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Metric offline coordinate grid (subtle over satellite, crisp in offline mode)
+            val gridColor = if (basemap == BasemapLayer.OFFLINE_GRID) Color(0xFFCBD5E1) else Color.White.copy(alpha = 0.22f)
             val stepPx = (25f * scalePxPerMeter).coerceIn(40f, 160f)
             var gx = cx % stepPx
             while (gx < size.width) {
-                drawLine(Color(0xFFCBD5E1), Offset(gx, 0f), Offset(gx, size.height), 1f)
+                drawLine(gridColor, Offset(gx, 0f), Offset(gx, size.height), 1f)
                 gx += stepPx
             }
             var gy = cy % stepPx
             while (gy < size.height) {
-                drawLine(Color(0xFFCBD5E1), Offset(0f, gy), Offset(size.width, gy), 1f)
+                drawLine(gridColor, Offset(0f, gy), Offset(size.width, gy), 1f)
                 gy += stepPx
             }
 
             // DXF vector underlay
             dxfOverlay?.let { dxf ->
-                dxf.lines.forEach { l ->
-                    drawLine(Color(0xFF64748B), toScreen(l.start), toScreen(l.end), 1.5f)
-                }
+                val dxfColor = if (basemap == BasemapLayer.OFFLINE_GRID) Color(0xFF475569) else Color(0xFFFDE047)
+                dxf.lines.forEach { l -> drawLine(dxfColor, toScreen(l.start), toScreen(l.end), 2f) }
                 dxf.polylines.forEach { pl ->
                     if (pl.vertices.size >= 2) {
                         val path = Path()
-                        pl.vertices.forEachIndexed { idx, v ->
-                            val pt = toScreen(v)
+                        pl.vertices.forEachIndexed { idx, p ->
+                            val pt = toScreen(p)
                             if (idx == 0) path.moveTo(pt.x, pt.y) else path.lineTo(pt.x, pt.y)
                         }
                         if (pl.closed) path.close()
-                        drawPath(path, Color(0xFF475569), style = Stroke(2f))
+                        drawPath(path, dxfColor, style = Stroke(2.2f))
                     }
                 }
-                dxf.points.forEach { p ->
-                    drawCircle(Color(0xFF64748B), 4f, toScreen(GridCoord(p.north, p.east, p.elev)))
-                }
+                dxf.points.forEach { p -> drawCircle(dxfColor, 4.5f, toScreen(GridCoord(p.north, p.east, p.elev))) }
             }
 
             // Project Lines/Arcs
@@ -98,52 +171,53 @@ fun SurveyCanvas(
                 val verts = DxfCodec.parseVertices(l.verticesSerialized)
                 if (verts.size >= 2) {
                     val path = Path()
-                    verts.forEachIndexed { idx, v ->
-                        val pt = toScreen(v)
+                    verts.forEachIndexed { idx, p ->
+                        val pt = toScreen(p)
                         if (idx == 0) path.moveTo(pt.x, pt.y) else path.lineTo(pt.x, pt.y)
                     }
                     if (l.isClosedPolygon) path.close()
-                    drawPath(path, TerraFixColors.PrimaryTeal, style = Stroke(3f))
+                    drawPath(path, TerraFixColors.PrimaryTealDark, style = Stroke(3.5f))
                 }
             }
 
             // Active Area Polygon preview
             if (areaPolygon.size >= 2) {
                 val path = Path()
-                areaPolygon.forEachIndexed { idx, v ->
-                    val pt = toScreen(v)
+                areaPolygon.forEachIndexed { idx, p ->
+                    val pt = toScreen(p)
                     if (idx == 0) path.moveTo(pt.x, pt.y) else path.lineTo(pt.x, pt.y)
                 }
                 if (areaPolygon.size >= 3) path.close()
-                drawPath(path, TerraFixColors.PrimaryTeal.copy(alpha = 0.2f))
-                drawPath(path, TerraFixColors.PrimaryTeal, style = Stroke(3f))
+                drawPath(path, TerraFixColors.PrimaryTealDark.copy(alpha = 0.25f))
+                drawPath(path, TerraFixColors.PrimaryTealDark, style = Stroke(3f))
             }
 
             // Surveyed & Control Points
             points.forEach { p ->
                 val pos = toScreen(GridCoord(p.north, p.east, p.elev))
-                val col = if (p.pointType == "CONTROL") TerraFixColors.SingleRed else TerraFixColors.SlateNavy
-                drawCircle(col, 6f, pos)
-                drawCircle(Color.White, 2.5f, pos)
+                val col = if (p.pointType == "CONTROL") TerraFixColors.SingleRed else Color(0xFF0EA5E9)
+                drawCircle(Color.White, 8f, pos)
+                drawCircle(col, 5.5f, pos)
             }
 
             // Stakeout target & guidance vector
             if (stakeTarget != null) {
                 val tPos = toScreen(stakeTarget)
-                drawCircle(TerraFixColors.AccentAmber, 14f, tPos, style = Stroke(3f))
-                drawCircle(TerraFixColors.AccentAmber, 5f, tPos)
+                drawCircle(TerraFixColors.FloatAmber, 15f, tPos, style = Stroke(3.5f))
+                drawCircle(TerraFixColors.FloatAmber, 5.5f, tPos)
                 if (liveGrid != null) {
-                    drawLine(TerraFixColors.AccentAmber, toScreen(liveGrid), tPos, 3f)
+                    drawLine(TerraFixColors.FloatAmber, toScreen(liveGrid), tPos, 3.5f)
                 }
             }
 
             // Live Rover Crosshair
             if (liveGrid != null && (liveGrid.north != 0.0 || liveGrid.east != 0.0)) {
                 val r = toScreen(liveGrid)
-                drawCircle(TerraFixColors.FixGreen.copy(alpha = 0.25f), 20f, r)
-                drawCircle(TerraFixColors.FixGreen, 8f, r)
-                drawLine(TerraFixColors.SlateNavy, Offset(r.x - 16f, r.y), Offset(r.x + 16f, r.y), 2f)
-                drawLine(TerraFixColors.SlateNavy, Offset(r.x, r.y - 16f), Offset(r.x, r.y + 16f), 2f)
+                drawCircle(TerraFixColors.FixGreen.copy(alpha = 0.30f), 22f, r)
+                drawCircle(Color.White, 10f, r)
+                drawCircle(TerraFixColors.FixGreen, 7f, r)
+                drawLine(Color.White, Offset(r.x - 18f, r.y), Offset(r.x + 18f, r.y), 2.5f)
+                drawLine(Color.White, Offset(r.x, r.y - 18f), Offset(r.x, r.y + 18f), 2.5f)
             }
         }
     }

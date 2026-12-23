@@ -34,6 +34,7 @@ class BluetoothSppTransport(
     private var socket: BluetoothSocket? = null
     private var input: InputStream? = null
     private var output: OutputStream? = null
+    private val writeLock = Any()
 
     @SuppressLint("MissingPermission")
     override suspend fun connect() = withContext(Dispatchers.IO) {
@@ -60,8 +61,10 @@ class BluetoothSppTransport(
 
     override suspend fun write(bytes: ByteArray) {
         withContext(Dispatchers.IO) {
-            output?.write(bytes)
-            output?.flush()
+            synchronized(writeLock) {
+                output?.write(bytes)
+                output?.flush()
+            }
         }
     }
 
@@ -144,6 +147,7 @@ class TcpSocketTransport(
 ) : GnssTransport {
     override val label: String = "TCP: $host:$port"
     private var socket: Socket? = null
+    private val writeLock = Any()
 
     override suspend fun connect() = withContext(Dispatchers.IO) {
         val s = Socket()
@@ -163,7 +167,9 @@ class TcpSocketTransport(
 
     override suspend fun write(bytes: ByteArray) {
         withContext(Dispatchers.IO) {
-            socket?.getOutputStream()?.apply { write(bytes); flush() }
+            synchronized(writeLock) {
+                socket?.getOutputStream()?.apply { write(bytes); flush() }
+            }
         }
     }
 

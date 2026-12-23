@@ -1,10 +1,13 @@
 package id.terrafix.rtk.ui.survey
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AddLocationAlt
+import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -85,9 +88,12 @@ fun MapSurveyScreen(container: AppContainer, onBack: () -> Unit) {
     val dxf by container.activeDxfOverlay.collectAsState()
     val fix by container.gnss.fixState.collectAsState()
     val s by container.activeSettings.collectAsState()
+    val crs by container.activeCrs.collectAsState()
     val scope = rememberCoroutineScope()
     var code by remember { mutableStateOf("PTK") }
     var feedback by remember { mutableStateOf("") }
+    var basemap by remember { mutableStateOf(BasemapLayer.ESRI_SATELLITE) }
+    var recenterCount by remember { mutableStateOf(0) }
 
     val liveGrid = remember(fix, s.poleHeightMeters, s.apcOffsetMeters, s.receiverReducedHeight) {
         if (fix.connected) container.computeLiveGrid(fix) else null
@@ -126,17 +132,46 @@ fun MapSurveyScreen(container: AppContainer, onBack: () -> Unit) {
         }
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
-            SurveyCanvas(points = points, lines = lines, dxfOverlay = dxf, liveGrid = liveGrid, modifier = Modifier.fillMaxSize())
-            Card(Modifier.align(Alignment.TopStart).padding(10.dp)) {
-                Column(Modifier.padding(8.dp)) {
-                    if (liveGrid != null) {
-                        Text(String.format(Locale.US, "N: %.3f  E: %.3f  Z: %.3f", liveGrid.north, liveGrid.east, liveGrid.elev), fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                    } else {
-                        Text("Offline — hubungkan alat / Simulator di Config", fontSize = 12.sp)
+            SurveyCanvas(
+                points = points,
+                lines = lines,
+                dxfOverlay = dxf,
+                liveGrid = liveGrid,
+                crs = crs,
+                basemap = basemap,
+                recenterTrigger = recenterCount,
+                modifier = Modifier.fillMaxSize()
+            )
+            Column(Modifier.align(Alignment.TopStart).padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Card {
+                    Column(Modifier.padding(8.dp)) {
+                        if (liveGrid != null) {
+                            Text(String.format(Locale.US, "N: %.3f  E: %.3f  Z: %.3f", liveGrid.north, liveGrid.east, liveGrid.elev), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        } else {
+                            Text("Offline — hubungkan alat / Simulator di Config", fontSize = 12.sp)
+                        }
+                        Text("CRS: ${crs.id} | Pole: ${s.poleHeightMeters}m | ${feedback.ifEmpty { basemap.label }}", fontSize = 11.sp)
                     }
-                    Text("Pole: ${s.poleHeightMeters}m | Kode: $code | ${feedback.ifEmpty { "Siap" }}", fontSize = 11.sp)
+                }
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    BasemapLayer.entries.forEach { layer ->
+                        FilterChip(
+                            selected = basemap == layer,
+                            onClick = { basemap = layer },
+                            label = { Text(layer.label, fontSize = 11.sp) }
+                        )
+                    }
                 }
             }
+            SmallFloatingActionButton(
+                onClick = { recenterCount++ },
+                modifier = Modifier.align(Alignment.BottomStart).padding(16.dp),
+                containerColor = TerraFixColors.SlateNavy,
+                contentColor = Color.White
+            ) { Icon(Icons.Default.MyLocation, contentDescription = "Pusatkan") }
         }
     }
 }
@@ -194,6 +229,7 @@ fun PointSurveyScreen(container: AppContainer, onBack: () -> Unit) {
 fun AreaSurveyScreen(container: AppContainer, onBack: () -> Unit) {
     val fix by container.gnss.fixState.collectAsState()
     val proj by container.activeProject.collectAsState()
+    val crs by container.activeCrs.collectAsState()
     val scope = rememberCoroutineScope()
     val vertices = remember { mutableStateListOf<GridCoord>() }
     var polyName by remember { mutableStateOf("BIDANG_1") }
@@ -202,7 +238,7 @@ fun AreaSurveyScreen(container: AppContainer, onBack: () -> Unit) {
     val liveGrid = if (fix.connected) container.computeLiveGrid(fix) else null
 
     SubScreenScaffold("Survei Luas Bidang", onBack) {
-        SurveyCanvas(points = emptyList(), lines = emptyList(), liveGrid = liveGrid, areaPolygon = vertices, modifier = Modifier.fillMaxWidth().height(230.dp))
+        SurveyCanvas(points = emptyList(), lines = emptyList(), liveGrid = liveGrid, areaPolygon = vertices, crs = crs, basemap = BasemapLayer.ESRI_SATELLITE, modifier = Modifier.fillMaxWidth().height(230.dp))
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp)) {
                 Text("Simpul: ${vertices.size} titik", fontWeight = FontWeight.Bold)
@@ -245,6 +281,7 @@ fun PointStakeoutScreen(container: AppContainer, initialPointId: Long?, onBack: 
     val proj by container.activeProject.collectAsState()
     val points by remember(proj?.id) { container.projectRepo.observePoints(proj?.id ?: 1L) }.collectAsState(emptyList())
     val fix by container.gnss.fixState.collectAsState()
+    val crs by container.activeCrs.collectAsState()
     val scope = rememberCoroutineScope()
     var targetId by remember(initialPointId, points) { mutableStateOf(initialPointId ?: points.firstOrNull()?.id) }
     val target = points.firstOrNull { it.id == targetId }
@@ -273,6 +310,8 @@ fun PointStakeoutScreen(container: AppContainer, initialPointId: Long?, onBack: 
                 SurveyCanvas(
                     points = points, lines = emptyList(), liveGrid = if (fix.connected) liveGrid else null,
                     stakeTarget = GridCoord(target.north, target.east, target.elev),
+                    crs = crs,
+                    basemap = BasemapLayer.ESRI_SATELLITE,
                     modifier = Modifier.fillMaxWidth().height(190.dp)
                 )
                 // Bullseye Radar
@@ -415,6 +454,7 @@ fun SiteCalibrationScreen(container: AppContainer, onBack: () -> Unit) {
 fun BaseCorsShiftScreen(container: AppContainer, isCors: Boolean, onBack: () -> Unit) {
     val proj by container.activeProject.collectAsState()
     val fix by container.gnss.fixState.collectAsState()
+    val crs by container.activeCrs.collectAsState()
     val scope = rememberCoroutineScope()
     var dx by remember { mutableStateOf("0.0") }
     var dy by remember { mutableStateOf("0.0") }

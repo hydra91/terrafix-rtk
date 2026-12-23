@@ -199,15 +199,34 @@ class GnssController(
                     ntripV2 = ntripV2, ggaIntervalSec = ggaSec,
                     ggaProvider = {
                         val s = _fixState.value
-                        if (s.latDeg != 0.0 || s.lonDeg != 0.0) nmeaParser.formatGga(s.latDeg, s.lonDeg, s.ellipHeight) else null
+                        if (s.latDeg != 0.0 || s.lonDeg != 0.0) {
+                            val utc = s.utcTime.ifBlank {
+                                val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
+                                String.format(
+                                    java.util.Locale.US,
+                                    "%02d%02d%02d.00",
+                                    cal.get(java.util.Calendar.HOUR_OF_DAY),
+                                    cal.get(java.util.Calendar.MINUTE),
+                                    cal.get(java.util.Calendar.SECOND)
+                                )
+                            }
+                            nmeaParser.formatGga(s.latDeg, s.lonDeg, s.ellipHeight, utc)
+                        } else null
                     },
                     onConnected = {
-                        _ntripStatus.update { it.copy(message = "CORS Connected") }
+                        _ntripStatus.update { it.copy(message = "CORS Connected (menunggu RTCM)") }
                         voice.announce(VoiceEvent.CORS_CONNECTED)
                     },
+                    onGgaSent = {
+                        _ntripStatus.update { it.copy(message = if (it.bytesTransferred > 0) "RTCM OK (${it.bytesTransferred} B)" else "GGA terkirim, menunggu RTCM...") }
+                    },
                     onRtcmBytes = { rtcm ->
-                        scope.launch { activeTransport?.write(rtcm) }
-                        _ntripStatus.update { it.copy(bytesTransferred = it.bytesTransferred + rtcm.size, message = "RTCM OK") }
+                        // Write sequentially on the NTRIP IO coroutine so RTCM3 frames never arrive out-of-order on BT!
+                        activeTransport?.write(rtcm)
+                        _ntripStatus.update {
+                            val total = it.bytesTransferred + rtcm.size
+                            it.copy(bytesTransferred = total, message = "RTCM OK ($total B)")
+                        }
                     }
                 )
             } catch (e: Exception) {

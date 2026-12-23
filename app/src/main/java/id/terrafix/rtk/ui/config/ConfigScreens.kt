@@ -4,7 +4,9 @@ import android.annotation.SuppressLint
 import android.bluetooth.BluetoothManager
 import android.content.Context
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -66,7 +68,10 @@ fun ConnectInstrumentScreen(container: AppContainer, onBack: () -> Unit) {
         }
 
         Text("Jalur Koneksi", fontWeight = FontWeight.SemiBold)
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
             listOf("BT_SPP" to "BT SPP", "BLE" to "BLE", "TCP" to "Wi-Fi/Hotspot", "GPS" to "GPS HP", "SIM" to "Simulator").forEach { (id, label) ->
                 FilterChip(transportTab == id, { transportTab = id }, label = { Text(label) })
             }
@@ -160,8 +165,9 @@ fun OneClickFixedScreen(container: AppContainer, onBack: () -> Unit) {
         Text("Profil CORS: ${prof?.name ?: "-"} (${prof?.host ?: ""}:${prof?.port ?: ""}/${prof?.mountpoint ?: ""})")
         HorizontalDivider()
         Text("1. Koneksi Alat: ${if (fix.connected) "OK (${fix.transportLabel})" else "Menunggu"}")
-        Text("2. Aliran CORS/RTCM: ${if (ntrip.active) "OK (${ntrip.bytesTransferred} B)" else ntrip.message.ifEmpty { "Menunggu" }}")
-        Text("3. Status RTK: ${fix.fixQuality}", fontWeight = FontWeight.Bold, color = if (fix.fixQuality == FixQuality.FIXED) TerraFixColors.FixGreen else MaterialTheme.colorScheme.onSurface)
+        Text("2. Aliran CORS/RTCM: ${if (ntrip.active) ntrip.message else ntrip.message.ifEmpty { "Menunggu" }}")
+        Text("3. Diff Age / Base ID: ${if (fix.diffAgeSec >= 0) "${fix.diffAgeSec}s" else "-"} / ${fix.baseStationId.ifEmpty { "-" }}")
+        Text("4. Status RTK: ${fix.fixQuality} (Sat: ${fix.satUsed})", fontWeight = FontWeight.Bold, color = if (fix.fixQuality == FixQuality.FIXED) TerraFixColors.FixGreen else MaterialTheme.colorScheme.onSurface)
 
         Button(
             onClick = {

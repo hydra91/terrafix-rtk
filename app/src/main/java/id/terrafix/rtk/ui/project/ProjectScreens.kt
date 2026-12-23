@@ -100,20 +100,32 @@ fun CoordinateSystemScreen(container: AppContainer, onBack: () -> Unit) {
             FilterChip(filter == "TM3", { filter = "TM3" }, label = { Text("Indonesia TM-3° DGN95") })
             FilterChip(filter == "UTM", { filter = "UTM" }, label = { Text("UTM 46N–54S") })
         }
+        if (status.isNotEmpty()) {
+            Card(colors = CardDefaults.cardColors(containerColor = TerraFixColors.FixGreen.copy(alpha = 0.14f))) {
+                Text(status, modifier = Modifier.padding(10.dp), color = TerraFixColors.PrimaryTeal, fontWeight = FontWeight.SemiBold)
+            }
+        }
         val filtered = presets.filter { if (filter == "TM3") it.projectionType == ProjectionType.TM3_INDONESIA else it.projectionType == ProjectionType.UTM }
         filtered.forEach { preset ->
-            OutlinedButton(
-                onClick = {
-                    val proj = activeProj ?: return@OutlinedButton
-                    scope.launch {
-                        container.projectRepo.updateProjectCrsAndRecompute(proj.id, preset.copy(constantGeoidN = crs.constantGeoidN))
-                        status = "CRS diubah ke ${preset.name} & titik ukur dihitung ulang."
-                    }
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) { Text("${preset.name} (CM ${preset.centralMeridianDeg}°)") }
+            val isSelected = preset.id == crs.id
+            if (isSelected) {
+                Button(
+                    onClick = {},
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("✓ ${preset.name} (CM ${preset.centralMeridianDeg}°)") }
+            } else {
+                OutlinedButton(
+                    onClick = {
+                        val proj = activeProj ?: return@OutlinedButton
+                        scope.launch {
+                            container.projectRepo.updateProjectCrsAndRecompute(proj.id, preset.copy(constantGeoidN = crs.constantGeoidN))
+                            status = "CRS diubah ke ${preset.name} & titik ukur dihitung ulang."
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("${preset.name} (CM ${preset.centralMeridianDeg}°)") }
+            }
         }
-        if (status.isNotEmpty()) Text(status, color = MaterialTheme.colorScheme.primary)
     }
 }
 

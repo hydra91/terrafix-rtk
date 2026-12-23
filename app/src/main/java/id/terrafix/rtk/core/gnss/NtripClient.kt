@@ -3,6 +3,7 @@ package id.terrafix.rtk.core.gnss
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -67,6 +68,12 @@ object NtripClient {
         }
     }
 
+    fun isHandshakeSuccess(header: String): Boolean {
+        val firstLine = header.lineSequence().firstOrNull()?.trim().orEmpty()
+        if (firstLine.contains("SOURCETABLE", ignoreCase = true)) return false
+        return firstLine.contains("200")
+    }
+
     suspend fun streamRoverCorrections(
         host: String,
         port: Int,
@@ -77,13 +84,15 @@ object NtripClient {
         ggaIntervalSec: Int,
         ggaProvider: () -> String?,
         onConnected: () -> Unit,
-        onRtcmBytes: (ByteArray) -> Unit
+        onGgaSent: () -> Unit = {},
+        onRtcmBytes: suspend (ByteArray) -> Unit
     ) = withContext(Dispatchers.IO) {
         Socket().use { s ->
             s.connect(InetSocketAddress(host, port), 10_000)
-            s.soTimeout = 15_000
+            s.soTimeout = 20_000
             val out = s.getOutputStream()
             val inp = s.getInputStream()
+            val writeLock = Any()
             out.write(buildClientRequest(host, mountpoint, user, pass, ntripV2).toByteArray())
             out.flush()
 
@@ -96,23 +105,48 @@ object NtripClient {
                 if (headerBuf.endsWith("\r\n\r\n") || headerBuf.endsWith("ICY 200 OK\r\n")) break
             }
             val hdr = headerBuf.toString()
-            if (!hdr.contains("200")) error("NTRIP rejected: ${hdr.lines().firstOrNull()}")
+            if (!isHandshakeSuccess(hdr)) {
+                val reason = if (hdr.contains("SOURCETABLE", ignoreCase = true)) {
+                    "Mountpoint '$mountpoint' tidak ditemukan (Caster kirim SourceTable)"
+                } else {
+                    "NTRIP ditolak: ${hdr.lines().firstOrNull()}"
+                }
+                error(reason)
+            }
             onConnected()
 
-            var lastGgaMs = 0L
-            val buf = ByteArray(2048)
-            while (currentCoroutineContext().isActive) {
-                val now = System.currentTimeMillis()
-                if (now - lastGgaMs >= ggaIntervalSec * 1000L) {
-                    ggaProvider()?.let { gga ->
-                        out.write(gga.toByteArray())
-                        out.flush()
+            // Dedicated GGA uplink coroutine so VRS/Nearest casters receive GGA immediately without waiting on inp.read()
+            val ggaJob = kotlinx.coroutines.CoroutineScope(currentCoroutineContext()).launch(Dispatchers.IO) {
+                var sentFirst = false
+                while (isActive) {
+                    val gga = ggaProvider()
+                    if (gga != null) {
+                        synchronized(writeLock) {
+                            out.write(gga.toByteArray())
+                            out.flush()
+                        }
+                        onGgaSent()
+                        sentFirst = true
+                        kotlinx.coroutines.delay(ggaIntervalSec.coerceAtLeast(1) * 1000L)
+                    } else {
+                        kotlinx.coroutines.delay(if (sentFirst) 1000L else 400L)
                     }
-                    lastGgaMs = now
                 }
-                val n = inp.read(buf)
-                if (n <= 0) break
-                onRtcmBytes(buf.copyOf(n))
+            }
+
+            try {
+                val buf = ByteArray(2048)
+                while (currentCoroutineContext().isActive) {
+                    val n = try {
+                        inp.read(buf)
+                    } catch (_: java.net.SocketTimeoutException) {
+                        continue // keep waiting while GGA uplink refreshes VRS/Nearest stream
+                    }
+                    if (n <= 0) break
+                    onRtcmBytes(buf.copyOf(n))
+                }
+            } finally {
+                ggaJob.cancel()
             }
         }
     }

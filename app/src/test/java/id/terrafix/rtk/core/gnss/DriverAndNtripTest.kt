@@ -44,5 +44,10 @@ class DriverAndNtripTest {
 
         val srcReq = NtripClient.buildBaseSourceRequest("MYBASE", "secret")
         assertTrue(srcReq.startsWith("SOURCE secret /MYBASE\r\n"))
+
+        assertTrue(NtripClient.isHandshakeSuccess("ICY 200 OK\r\n"))
+        assertTrue(NtripClient.isHandshakeSuccess("HTTP/1.1 200 OK\r\n\r\n"))
+        assertTrue(!NtripClient.isHandshakeSuccess("SOURCETABLE 200 OK\r\n"))
+        assertTrue(!NtripClient.isHandshakeSuccess("HTTP/1.0 401 Unauthorized\r\n"))
     }
 }

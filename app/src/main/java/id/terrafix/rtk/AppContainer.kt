@@ -27,20 +27,23 @@ class AppContainer(val app: Application) {
     init {
         scope.launch {
             val defaultProjId = projectRepo.ensureSeeded()
-            settingsRepo.settings.collect { s ->
-                activeSettings.value = s
-                voiceEngine.mode = runCatching { VoiceMode.valueOf(s.voiceMode) }.getOrDefault(VoiceMode.VOICE)
-                voiceEngine.pack = runCatching { VoicePack.valueOf(s.voicePack) }.getOrDefault(VoicePack.SURVEYOR_SHORT)
-                voiceEngine.debounceMs = s.voiceDebounceMs
-                gnss.warnBaseChanges = s.warnBaseChanges
-                val proj = projectRepo.getProject(s.activeProjectId) ?: projectRepo.getProject(defaultProjId)
-                if (proj != null) {
-                    activeProject.value = proj
-                    val crs = CrsSerializer.decode(proj.crsSerialized)
-                    activeCrs.value = crs
-                    loadGeoidIfConfigured(crs.geoidGridPath)
+            combine(settingsRepo.settings, projectRepo.observeProjects()) { s, projects -> s to projects }
+                .collect { (s, projects) ->
+                    activeSettings.value = s
+                    voiceEngine.mode = runCatching { VoiceMode.valueOf(s.voiceMode) }.getOrDefault(VoiceMode.VOICE)
+                    voiceEngine.pack = runCatching { VoicePack.valueOf(s.voicePack) }.getOrDefault(VoicePack.SURVEYOR_SHORT)
+                    voiceEngine.debounceMs = s.voiceDebounceMs
+                    gnss.warnBaseChanges = s.warnBaseChanges
+                    val proj = projects.firstOrNull { it.id == s.activeProjectId }
+                        ?: projects.firstOrNull { it.id == defaultProjId }
+                        ?: projects.firstOrNull()
+                    if (proj != null) {
+                        activeProject.value = proj
+                        val crs = CrsSerializer.decode(proj.crsSerialized)
+                        activeCrs.value = crs
+                        loadGeoidIfConfigured(crs.geoidGridPath)
+                    }
                 }
-            }
         }
         // Optional track recorder
         scope.launch {

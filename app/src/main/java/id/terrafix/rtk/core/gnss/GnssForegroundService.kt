@@ -206,7 +206,7 @@ class GnssController(
                     ggaProvider = {
                         val s = _fixState.value
                         if (s.latDeg != 0.0 || s.lonDeg != 0.0) {
-                            lastRawGga ?: run {
+                            lastRawGga?.let { nmeaParser.toGpGga(it) } ?: run {
                                 val utc = s.utcTime.ifBlank {
                                     val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
                                     String.format(
@@ -239,7 +239,7 @@ class GnssController(
                         _ntripStatus.update {
                             val total = it.bytesTransferred + rtcm.size
                             val frames = it.validRtcmFrames + rtcmCount
-                            val mtLabel = if (seenTypes.isNotEmpty()) " MT:${seenTypes.take(4).joinToString(",")}" else ""
+                            val mtLabel = if (seenTypes.isNotEmpty()) " MT:${seenTypes.take(8).joinToString(",")}" else ""
                             it.copy(
                                 bytesTransferred = total,
                                 validRtcmFrames = frames,

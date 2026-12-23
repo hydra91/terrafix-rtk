@@ -90,5 +90,10 @@ class NmeaAndRtcmTest {
         assertEquals(0.010, state.hrms, 1e-4) // hypot(0.006, 0.008)
         assertEquals(0.014, state.vrms, 1e-4)
         assertTrue(state.fixQuality == FixQuality.FIXED) // bad checksum GGA did not overwrite FIXED with SINGLE
+
+        val gp = parser.toGpGga("\$GNGGA,081012.00,0833.57222386,S,11840.42146315,E,1,22,0.6,42.7547,M,0.0000,M,,*6F")
+        assertNotNull(gp)
+        assertTrue(gp!!.startsWith("\$GPGGA,081012.00,"))
+        assertTrue(parser.verifyChecksum(gp.trim()))
     }
 }

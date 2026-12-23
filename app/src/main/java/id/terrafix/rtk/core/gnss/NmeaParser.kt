@@ -151,6 +151,21 @@ class NmeaParser {
         )
     }
 
+    /**
+     * Converts any valid $xxGGA sentence (e.g. $GNGGA) into $GPGGA with fresh XOR checksum,
+     * required by older NTRIP casters (including BIG InaCORS Nearest/VRS).
+     */
+    fun toGpGga(rawGga: String): String? {
+        val clean = rawGga.trim()
+        if (!clean.startsWith("$") || !clean.contains("*")) return null
+        val body = clean.substring(1, clean.indexOf('*'))
+        if (body.length < 6 || body.substring(2, 5) != "GGA") return null
+        val gpBody = "GP" + body.substring(2)
+        var xor = 0
+        for (c in gpBody) xor = xor xor c.code
+        return String.format(Locale.US, "$%s*%02X\r\n", gpBody, xor)
+    }
+
     fun formatGga(latDeg: Double, lonDeg: Double, ellipH: Double, utcHhMmSs: String = "000000.00"): String {
         val latAbs = abs(latDeg)
         val latD = floor(latAbs).toInt()

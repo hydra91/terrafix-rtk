@@ -5,7 +5,7 @@
 **Working App Name *(Our Call — editable anytime)*:** **TerraFix RTK**
 **Target Package ID *(Our Call)*:** `id.terrafix.rtk`
 **Target Platform:** Android Native (Kotlin + Jetpack Compose, Min SDK 26 / Android 8.0, Target SDK 35 / Android 15)
-**Project Location (Once Approved):** `C:\Users\wahyu\.gemini\antigravity\scratch\terrafix-rtk`
+**Project Location (Once Approved):** `F:\BUILD APP\terrafix-rtk`
 
 ---
 

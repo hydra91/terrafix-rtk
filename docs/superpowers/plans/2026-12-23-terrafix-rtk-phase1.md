@@ -6,13 +6,13 @@
 
 **Architecture:** Single-module Android Native Kotlin + Jetpack Compose project structured into six clean packages (`core.geodesy`, `core.cogo`, `core.gnss`, `core.io`, `data.local`, `ui`) wired by lightweight manual DI (`AppContainer`). Geodesy, COGO, NMEA/RTCM3 demuxing, driver codecs, voice debounce logic, and file I/O are pure JVM-testable Kotlin; Android runtime layers manage Room SQLite offline storage, DataStore preferences, `GnssForegroundService` (`BluetoothSpp`, `BleUart`, `TcpSocket`, `InternalGps`, `SimulatedRtk`), `VoicePromptEngine`, and Material 3 Compose screens.
 
-**Tech Stack:** Kotlin `2.0.20`, AGP `8.7.0`, Gradle Wrapper `8.11.1`, KSP `2.0.20-1.0.25`, Jetpack Compose BOM `2024.09.03` (Material 3 `1.3.0`), `activity-compose 1.9.2`, Room `2.6.1`, DataStore Preferences `1.1.7`, Kotlinx Coroutines `1.9.0`, JUnit `4.13.2`, JDK 17, Android SDK `compileSdk = 35` / `targetSdk = 35` / `minSdk = 26`.
+**Tech Stack:** Kotlin `2.0.20`, AGP `8.7.0`, Gradle Wrapper `8.9`, KSP `2.0.20-1.0.25`, Jetpack Compose BOM `2024.09.03` (Material 3 `1.3.0`), `activity-compose 1.9.2`, Room `2.6.1`, DataStore Preferences `1.1.7`, Kotlinx Coroutines `1.9.0`, JUnit `4.13.2`, JDK 17, Android SDK `compileSdk = 35` / `targetSdk = 35` / `minSdk = 26`.
 
 **Spec:** `docs/superpowers/specs/2026-12-23-terrafix-rtk-design.md`
 
 ## Global Constraints
 
-- App name: `TerraFix RTK`; Package ID: `id.terrafix.rtk`; Project root: `C:\Users\wahyu\.gemini\antigravity\scratch\terrafix-rtk`.
+- App name: `TerraFix RTK`; Package ID: `id.terrafix.rtk`; Project root: `F:\BUILD APP\terrafix-rtk` (external drive F:, keeping Drive C clean; Gradle cache on `E:\dev\gradle-home`).
 - Min SDK `26` (Android 8.0), Compile/Target SDK `35` (Android 15), JDK `17` (`C:\Program Files\Microsoft\jdk-17.0.21.103-hotspot`), Android SDK `C:\Users\wahyu\AppData\Local\Android\Sdk`.
 - Zero license checks, zero login walls, zero Google Maps API keys, 100% offline-capable core survey/stakeout/COGO/UHF/I-O workflows.
 - All geodesy and COGO math uses `Double` precision verified to `< 0.001 m` (`1 mm`) in JVM unit tests.
@@ -85,7 +85,7 @@ terrafix-rtk/
   - `@Composable fun TerraFixTheme(themeMode: ThemeMode, highContrast: Boolean, content: @Composable () -> Unit)`
   - `object Strings { fun of(lang: AppLanguage): AppStrings }` where `AppStrings` holds all localized UI labels for all 4 tabs, top bar, drawer, and common buttons.
 
-- [ ] **Step 1: Scaffold Gradle project, wrapper (`8.11.1`), `local.properties`, and `AndroidManifest.xml`**
+- [ ] **Step 1: Scaffold Gradle project, wrapper (`8.9`), `local.properties`, and `AndroidManifest.xml`**
   Configure root `build.gradle.kts` (`agp = 8.7.0`, `kotlin = 2.0.20`, `compose-plugin = 2.0.20`, `ksp = 2.0.20-1.0.25`), `app/build.gradle.kts` (`namespace = "id.terrafix.rtk"`, `minSdk = 26`, `compileSdk = 35`, `targetSdk = 35`, Compose BOM `2024.09.03`, `material-icons-extended`, `activity-compose:1.9.2`, Room `2.6.1` + KSP, DataStore `1.1.7`, Coroutines `1.9.0`, JUnit `4.13.2`), `local.properties` (`sdk.dir=C\:\\Users\\wahyu\\AppData\\Local\\Android\\Sdk`), and `AndroidManifest.xml` declaring BT Classic/BLE, Fine/Coarse Location, Internet/Wi-Fi state, Post Notifications, Camera, Foreground Service (`connectedDevice|location`), and FileProvider.
 - [ ] **Step 2: Write the failing smoke test in `FoundationSmokeTest.kt`**
 

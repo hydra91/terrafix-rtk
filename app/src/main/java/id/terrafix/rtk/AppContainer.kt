@@ -9,6 +9,13 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import java.io.File
 
+data class MapFocusRequest(
+    val center: GridCoord,
+    val spanMeters: Double = 80.0,
+    val label: String = "",
+    val seq: Long = System.currentTimeMillis()
+)
+
 class AppContainer(val app: Application) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val db: TerraFixDatabase = TerraFixDatabase.build(app)
@@ -19,6 +26,7 @@ class AppContainer(val app: Application) {
 
     val volumeKeyMeasure = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
     val activeDxfOverlay = MutableStateFlow<DxfDocument?>(null)
+    val mapFocusRequest = MutableStateFlow<MapFocusRequest?>(null)
     val activeGeoidModel = MutableStateFlow<GeoidModel?>(null)
     val activeProject = MutableStateFlow<ProjectEntity?>(null)
     val activeCrs = MutableStateFlow(CrsPresets.tm3Indonesia("48.2"))

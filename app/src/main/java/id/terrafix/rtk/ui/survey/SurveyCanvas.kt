@@ -13,9 +13,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import id.terrafix.rtk.MapFocusRequest
 import id.terrafix.rtk.core.geodesy.*
 import id.terrafix.rtk.core.io.DxfCodec
 import id.terrafix.rtk.core.io.DxfDocument
@@ -32,6 +34,8 @@ fun SurveyCanvas(
     dxfOverlay: DxfDocument? = null,
     liveGrid: GridCoord? = null,
     stakeTarget: GridCoord? = null,
+    trackTarget: GridCoord? = null,
+    focusRequest: MapFocusRequest? = null,
     areaPolygon: List<GridCoord> = emptyList(),
     crs: CoordinateSystemConfig? = null,
     basemap: BasemapLayer = BasemapLayer.ESRI_SATELLITE,
@@ -43,15 +47,36 @@ fun SurveyCanvas(
     var scalePxPerMeter by remember { mutableStateOf(4f) }
     var panOffset by remember { mutableStateOf(Offset.Zero) }
     var tileVersion by remember { mutableStateOf(0) }
+    var focusAnchor by remember { mutableStateOf<GridCoord?>(null) }
+    var canvasMinPx by remember { mutableStateOf(900f) }
 
-    LaunchedEffect(recenterTrigger) {
-        if (recenterTrigger > 0) panOffset = Offset.Zero
+    LaunchedEffect(focusRequest?.seq) {
+        if (focusRequest != null) {
+            focusAnchor = focusRequest.center
+            panOffset = Offset.Zero
+            val fitPx = (canvasMinPx * 0.72f / focusRequest.spanMeters.coerceAtLeast(15.0)).toFloat()
+            scalePxPerMeter = fitPx.coerceIn(0.15f, 120f)
+        }
     }
 
-    val anchor = remember(liveGrid, points.size) {
+    LaunchedEffect(recenterTrigger) {
+        if (recenterTrigger > 0) {
+            focusAnchor = null
+            panOffset = Offset.Zero
+            scalePxPerMeter = 6f
+        }
+    }
+
+    val anchor = remember(focusAnchor, liveGrid, points.size, lines.size, dxfOverlay) {
         when {
+            focusAnchor != null && (focusAnchor!!.north != 0.0 || focusAnchor!!.east != 0.0) -> focusAnchor!!
             liveGrid != null && (liveGrid.north != 0.0 || liveGrid.east != 0.0) -> liveGrid
             points.isNotEmpty() -> GridCoord(points.first().north, points.first().east, points.first().elev)
+            lines.isNotEmpty() -> DxfCodec.parseVertices(lines.first().verticesSerialized).firstOrNull() ?: GridCoord(0.0, 0.0, 0.0)
+            dxfOverlay != null -> dxfOverlay.polylines.firstOrNull()?.vertices?.firstOrNull()
+                ?: dxfOverlay.lines.firstOrNull()?.start
+                ?: dxfOverlay.points.firstOrNull()?.let { GridCoord(it.north, it.east, it.elev) }
+                ?: GridCoord(0.0, 0.0, 0.0)
             else -> GridCoord(0.0, 0.0, 0.0)
         }
     }
@@ -66,6 +91,10 @@ fun SurveyCanvas(
     Box(
         modifier = modifier
             .clipToBounds()
+            .onSizeChanged { sz ->
+                val m = min(sz.width, sz.height).toFloat()
+                if (m > 100f) canvasMinPx = m
+            }
             .background(Color(0xFFF1F5F9))
             .pointerInput(Unit) {
                 detectTransformGestures { _, pan, zoom, _ ->
@@ -206,6 +235,17 @@ fun SurveyCanvas(
                 val col = if (p.pointType == "CONTROL") TerraFixColors.SingleRed else Color(0xFF0EA5E9)
                 drawCircle(Color.White, 8f, pos)
                 drawCircle(col, 5.5f, pos)
+            }
+
+            // Tracked Object / Parcel Vector (Lacak Peta)
+            if (trackTarget != null) {
+                val trPos = toScreen(trackTarget)
+                drawCircle(Color(0xFF06B6D4).copy(alpha = 0.22f), 26f, trPos)
+                drawCircle(Color(0xFF06B6D4), 14f, trPos, style = Stroke(3.5f))
+                drawCircle(Color.White, 5f, trPos)
+                if (liveGrid != null && (liveGrid.north != 0.0 || liveGrid.east != 0.0)) {
+                    drawLine(Color(0xFF06B6D4), toScreen(liveGrid), trPos, 3.5f)
+                }
             }
 
             // Stakeout target & guidance vector

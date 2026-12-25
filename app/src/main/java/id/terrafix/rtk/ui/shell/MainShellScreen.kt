@@ -255,7 +255,7 @@ fun MainShellScreen(container: AppContainer) {
             Screen.Images -> ImagesScreen(container, ::pop)
             Screen.Codes -> CodesScreen(container, ::pop)
             Screen.Layers -> LayersScreen(container, ::pop)
-            is Screen.ImportExport -> ImportExportScreen(container, screen.isExport, ::pop)
+            is Screen.ImportExport -> ImportExportScreen(container, screen.isExport, ::pop, onOpenMap = { push(Screen.MapSurvey) })
             // Survey routes
             Screen.MapSurvey -> MapSurveyScreen(container, ::pop)
             Screen.PointSurvey -> PointSurveyScreen(container, ::pop)

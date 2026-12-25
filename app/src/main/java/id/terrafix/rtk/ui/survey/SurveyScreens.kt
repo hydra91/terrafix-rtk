@@ -3,14 +3,18 @@ package id.terrafix.rtk.ui.survey
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AddLocationAlt
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -25,6 +29,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import id.terrafix.rtk.AppContainer
+import id.terrafix.rtk.MapFocusRequest
+import kotlin.math.atan2
+import kotlin.math.hypot
+import kotlin.math.max
 import id.terrafix.rtk.core.cogo.AreaCalculator
 import id.terrafix.rtk.core.cogo.StakeoutGeometry
 import id.terrafix.rtk.core.geodesy.*
@@ -85,6 +93,37 @@ private suspend fun storeMeasuredPoint(
     return Result.success(entity)
 }
 
+private fun compassDirection(from: GridCoord, to: GridCoord): String {
+    val dN = to.north - from.north
+    val dE = to.east - from.east
+    val az = (Math.toDegrees(atan2(dE, dN)) + 360.0) % 360.0
+    val dirs = listOf("Utara", "Timur Laut", "Timur", "Tenggara", "Selatan", "Barat Daya", "Barat", "Barat Laut")
+    return dirs[((az + 22.5) / 45.0).toInt() % 8]
+}
+
+private fun formatDistAndDir(from: GridCoord?, to: GridCoord): String {
+    if (from == null || (from.north == 0.0 && from.east == 0.0)) return ""
+    val d = hypot(to.north - from.north, to.east - from.east)
+    val dTxt = if (d >= 1000.0) String.format(Locale.US, "%.2f km", d / 1000.0) else String.format(Locale.US, "%.1f m", d)
+    return "$dTxt • ${compassDirection(from, to)}"
+}
+
+private fun fitCoordsRequest(coords: List<GridCoord>, label: String): MapFocusRequest? {
+    val valid = coords.filter { it.north.isFinite() && it.east.isFinite() && (it.north != 0.0 || it.east != 0.0) }
+    if (valid.isEmpty()) return null
+    val minN = valid.minOf { it.north }
+    val maxN = valid.maxOf { it.north }
+    val minE = valid.minOf { it.east }
+    val maxE = valid.maxOf { it.east }
+    val span = max(maxN - minN, maxE - minE).coerceAtLeast(25.0)
+    return MapFocusRequest(
+        center = GridCoord((minN + maxN) / 2.0, (minE + maxE) / 2.0, valid.map { it.elev }.average()),
+        spanMeters = span * 1.25,
+        label = label,
+        seq = System.currentTimeMillis()
+    )
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MapSurveyScreen(container: AppContainer, onBack: () -> Unit) {
@@ -92,6 +131,7 @@ fun MapSurveyScreen(container: AppContainer, onBack: () -> Unit) {
     val points by remember(proj?.id) { container.projectRepo.observePoints(proj?.id ?: 1L) }.collectAsState(emptyList())
     val lines by remember(proj?.id) { container.projectRepo.observeLines(proj?.id ?: 1L) }.collectAsState(emptyList())
     val dxf by container.activeDxfOverlay.collectAsState()
+    val focusReq by container.mapFocusRequest.collectAsState()
     val fix by container.gnss.fixState.collectAsState()
     val s by container.activeSettings.collectAsState()
     val crs by container.activeCrs.collectAsState()
@@ -102,6 +142,10 @@ fun MapSurveyScreen(container: AppContainer, onBack: () -> Unit) {
     var feedback by remember { mutableStateOf("") }
     var basemap by remember { mutableStateOf(BasemapLayer.ESRI_SATELLITE) }
     var recenterCount by remember { mutableStateOf(0) }
+    var showTrackerSheet by remember { mutableStateOf(false) }
+    var trackerSearch by remember { mutableStateOf("") }
+    var trackedTarget by remember(focusReq?.seq) { mutableStateOf(focusReq?.center) }
+    var trackedLabel by remember(focusReq?.seq) { mutableStateOf(focusReq?.label.orEmpty()) }
 
     val liveGrid = remember(fix, s.poleHeightMeters, s.apcOffsetMeters, s.receiverReducedHeight) {
         if (fix.connected) container.computeLiveGrid(fix) else null
@@ -120,6 +164,13 @@ fun MapSurveyScreen(container: AppContainer, onBack: () -> Unit) {
             TopAppBar(
                 title = { Text("Survei Peta (${fix.fixQuality})", fontWeight = FontWeight.Bold) },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+                actions = {
+                    TextButton(onClick = { showTrackerSheet = true }) {
+                        Icon(Icons.Default.Search, contentDescription = "Lacak Peta", tint = visuals.headerFg, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Lacak", color = visuals.headerFg, fontWeight = FontWeight.Bold)
+                    }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = visuals.headerBg, titleContentColor = visuals.headerFg, navigationIconContentColor = visuals.headerFg)
             )
         },
@@ -146,6 +197,8 @@ fun MapSurveyScreen(container: AppContainer, onBack: () -> Unit) {
                 lines = lines,
                 dxfOverlay = dxf,
                 liveGrid = liveGrid,
+                trackTarget = trackedTarget,
+                focusRequest = focusReq,
                 crs = crs,
                 basemap = basemap,
                 recenterTrigger = recenterCount,
@@ -183,10 +236,42 @@ fun MapSurveyScreen(container: AppContainer, onBack: () -> Unit) {
                         Text("CRS: ${crs.id} | Pole: ${s.poleHeightMeters}m | ${feedback.ifEmpty { basemap.label }}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
+                if (trackedTarget != null && trackedLabel.isNotEmpty()) {
+                    val distInfo = formatDistAndDir(liveGrid, trackedTarget!!)
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color(0xEC083344),
+                        border = BorderStroke(1.dp, Color(0xFF06B6D4))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Column(Modifier.weight(1f, fill = false)) {
+                                Text("Lacak: $trackedLabel", color = Color(0xFF67E8F9), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                if (distInfo.isNotEmpty()) {
+                                    Text("Jarak dari alat: $distInfo", color = Color.White, fontSize = 11.sp)
+                                }
+                            }
+                            IconButton(
+                                onClick = { trackedTarget = null; trackedLabel = "" },
+                                modifier = Modifier.size(26.dp)
+                            ) {
+                                Icon(Icons.Default.Close, contentDescription = "Tutup Lacak", tint = Color.White, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    }
+                }
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    AssistChip(
+                        onClick = { showTrackerSheet = true },
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        label = { Text("Lacak Bidang/Titik", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                    )
                     FilterChip(
                         selected = !s.requireFixedOnly,
                         onClick = { scope.launch { container.settingsRepo.update { it.copy(requireFixedOnly = !it.requireFixedOnly) } } },
@@ -202,12 +287,139 @@ fun MapSurveyScreen(container: AppContainer, onBack: () -> Unit) {
                 }
             }
             FloatingActionButton(
-                onClick = { recenterCount++ },
+                onClick = {
+                    trackedTarget = null
+                    trackedLabel = ""
+                    recenterCount++
+                },
                 modifier = Modifier.align(Alignment.BottomStart).padding(16.dp).size(48.dp),
                 containerColor = visuals.headerBg,
                 contentColor = visuals.headerFg
-            ) { Icon(Icons.Default.MyLocation, contentDescription = "Pusatkan") }
+            ) { Icon(Icons.Default.MyLocation, contentDescription = "Pusatkan ke Alat") }
         }
+    }
+
+    if (showTrackerSheet) {
+        AlertDialog(
+            onDismissRequest = { showTrackerSheet = false },
+            title = { Text("Lacak Peta (Bidang & Titik)", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // Quick 1-tap camera jumps
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(
+                            onClick = {
+                                trackedTarget = null; trackedLabel = ""
+                                recenterCount++
+                                showTrackerSheet = false
+                            },
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                        ) { Text("Posisi Alat", fontSize = 11.sp, maxLines = 1) }
+                        OutlinedButton(
+                            onClick = {
+                                val dxfCoords = buildList {
+                                    dxf?.points?.forEach { add(GridCoord(it.north, it.east, it.elev)) }
+                                    dxf?.lines?.forEach { add(it.start); add(it.end) }
+                                    dxf?.polylines?.forEach { addAll(it.vertices) }
+                                    if (isEmpty()) lines.forEach { addAll(DxfCodec.parseVertices(it.verticesSerialized)) }
+                                }
+                                fitCoordsRequest(dxfCoords, "Bidang Impor")?.let { req ->
+                                    container.mapFocusRequest.value = req
+                                    trackedTarget = req.center; trackedLabel = req.label
+                                } ?: run { feedback = "Belum ada bidang DXF/garis di proyek ini." }
+                                showTrackerSheet = false
+                            },
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                        ) { Text("Bidang Impor", fontSize = 11.sp, maxLines = 1) }
+                        OutlinedButton(
+                            onClick = {
+                                val all = buildList {
+                                    points.forEach { add(GridCoord(it.north, it.east, it.elev)) }
+                                    lines.forEach { addAll(DxfCodec.parseVertices(it.verticesSerialized)) }
+                                    dxf?.polylines?.forEach { addAll(it.vertices) }
+                                }
+                                fitCoordsRequest(all, "Semua Data (${points.size} titik, ${lines.size} bidang)")?.let { req ->
+                                    container.mapFocusRequest.value = req
+                                    trackedTarget = req.center; trackedLabel = req.label
+                                }
+                                showTrackerSheet = false
+                            },
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                        ) { Text("Semua", fontSize = 11.sp, maxLines = 1) }
+                    }
+
+                    OutlinedTextField(
+                        value = trackerSearch,
+                        onValueChange = { trackerSearch = it },
+                        label = { Text("Cari bidang, garis, atau titik...") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Column(Modifier.heightIn(max = 310.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        val matchLines = lines.filter { trackerSearch.isBlank() || it.name.contains(trackerSearch, true) || it.layerName.contains(trackerSearch, true) }
+                        if (matchLines.isNotEmpty()) {
+                            Text("Bidang & Garis (${matchLines.size})", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+                            matchLines.forEach { l ->
+                                val verts = remember(l.verticesSerialized) { DxfCodec.parseVertices(l.verticesSerialized) }
+                                val fit = remember(verts) { fitCoordsRequest(verts, l.name) }
+                                if (fit != null) {
+                                    val dist = formatDistAndDir(liveGrid, fit.center)
+                                    Card(
+                                        modifier = Modifier.fillMaxWidth().clickable {
+                                            container.mapFocusRequest.value = fit.copy(seq = System.currentTimeMillis())
+                                            trackedTarget = fit.center; trackedLabel = l.name
+                                            showTrackerSheet = false
+                                        }
+                                    ) {
+                                        Column(Modifier.padding(10.dp)) {
+                                            Text("📐 ${l.name} (${verts.size} simpul)", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                            Text(
+                                                "Layer: ${l.layerName}" + if (dist.isNotEmpty()) " • $dist" else "",
+                                                fontSize = 11.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        val matchPts = points.filter { trackerSearch.isBlank() || it.name.contains(trackerSearch, true) || it.code.contains(trackerSearch, true) }
+                        if (matchPts.isNotEmpty()) {
+                            Text("Titik Lapangan & Impor (${matchPts.size})", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+                            matchPts.take(40).forEach { p ->
+                                val g = GridCoord(p.north, p.east, p.elev)
+                                val dist = formatDistAndDir(liveGrid, g)
+                                Card(
+                                    modifier = Modifier.fillMaxWidth().clickable {
+                                        container.mapFocusRequest.value = MapFocusRequest(g, spanMeters = 35.0, label = p.name, seq = System.currentTimeMillis())
+                                        trackedTarget = g; trackedLabel = p.name
+                                        showTrackerSheet = false
+                                    }
+                                ) {
+                                    Column(Modifier.padding(10.dp)) {
+                                        Text("📍 ${p.name} [${p.code.ifEmpty { p.fixQuality }}]", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                        Text(
+                                            String.format(Locale.US, "N:%.2f E:%.2f", p.north, p.east) + if (dist.isNotEmpty()) " • $dist" else "",
+                                            fontSize = 11.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        if (matchLines.isEmpty() && matchPts.isEmpty()) {
+                            Text("Belum ada bidang atau titik yang cocok.", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showTrackerSheet = false }) { Text("Tutup") } }
+        )
     }
 }
 

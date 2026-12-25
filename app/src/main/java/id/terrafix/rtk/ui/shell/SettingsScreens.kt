@@ -163,16 +163,19 @@ fun InterfaceStyleScreen(container: AppContainer, onBack: () -> Unit) {
     val s by container.activeSettings.collectAsState()
     val scope = rememberCoroutineScope()
     SubScreenScaffold("Gaya & Tema Tampilan", onBack) {
-        Text("Pilih Tema Lapangan & Futuristik", fontWeight = FontWeight.Bold)
+        Text("Pilih Tema & Layout Antarmuka", fontWeight = FontWeight.Bold)
         id.terrafix.rtk.ui.theme.ThemePreset.entries.forEach { preset ->
             val selected = s.themePreset == preset
+            val accent = androidx.compose.ui.graphics.Color(preset.previewColors.first())
+            val secondary = androidx.compose.ui.graphics.Color(preset.previewColors[1])
             Card(
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
                 colors = CardDefaults.cardColors(
-                    containerColor = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface
+                    containerColor = if (selected) accent.copy(alpha = 0.09f) else MaterialTheme.colorScheme.surface
                 ),
                 border = androidx.compose.foundation.BorderStroke(
                     if (selected) 2.dp else 1.dp,
-                    if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
+                    if (selected) accent else MaterialTheme.colorScheme.surfaceVariant
                 ),
                 modifier = Modifier.fillMaxWidth(),
                 onClick = { scope.launch { container.settingsRepo.update { it.copy(themePreset = preset) } } }
@@ -180,37 +183,187 @@ fun InterfaceStyleScreen(container: AppContainer, onBack: () -> Unit) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        preset.previewColors.forEach { hex ->
+                    ThemePhoneMiniPreview(preset = preset)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(preset.title, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
                             Surface(
-                                color = androidx.compose.ui.graphics.Color(hex),
-                                shape = androidx.compose.foundation.shape.CircleShape,
-                                border = androidx.compose.foundation.BorderStroke(1.dp, androidx.compose.ui.graphics.Color.Gray.copy(alpha = 0.4f)),
-                                modifier = Modifier.size(20.dp)
-                            ) {}
+                                shape = androidx.compose.foundation.shape.RoundedCornerShape(99.dp),
+                                color = if (preset.isDark) androidx.compose.ui.graphics.Color(0xFF0F2942) else accent.copy(alpha = 0.14f)
+                            ) {
+                                Text(
+                                    preset.badge,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (preset.isDark) androidx.compose.ui.graphics.Color(0xFFBAE6FD) else accent
+                                )
+                            }
+                        }
+                        Text(
+                            preset.layoutSubtitle,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = secondary
+                        )
+                        Text(
+                            preset.description,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 3
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            preset.previewColors.forEach { hex ->
+                                Surface(
+                                    color = androidx.compose.ui.graphics.Color(hex),
+                                    shape = androidx.compose.foundation.shape.CircleShape,
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, androidx.compose.ui.graphics.Color.Gray.copy(alpha = 0.35f)),
+                                    modifier = Modifier.size(16.dp)
+                                ) {}
+                            }
                         }
                     }
-                    Column(Modifier.weight(1f)) {
-                        Text(preset.title + if (selected) " ✓" else "", fontWeight = FontWeight.Bold)
-                        Text(preset.subtitle, style = MaterialTheme.typography.bodySmall)
+                    Surface(
+                        shape = androidx.compose.foundation.shape.CircleShape,
+                        color = if (selected) accent else androidx.compose.ui.graphics.Color.Transparent,
+                        border = androidx.compose.foundation.BorderStroke(
+                            2.dp,
+                            if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                        ),
+                        modifier = Modifier.size(24.dp)
+                    ) {
+                        if (selected) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text("✓", color = androidx.compose.ui.graphics.Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
                     }
                 }
             }
         }
-        HorizontalDivider()
-        Text("Tata Letak Menu", fontWeight = FontWeight.SemiBold)
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            ThemeStyle.entries.forEach { st ->
-                FilterChip(s.themeStyle == st, { scope.launch { container.settingsRepo.update { it.copy(themeStyle = st) } } }, label = { Text(st.name.replace('_', ' ')) })
+    }
+}
+
+@Composable
+private fun ThemePhoneMiniPreview(preset: id.terrafix.rtk.ui.theme.ThemePreset) {
+    val bg = androidx.compose.ui.graphics.Color(preset.previewColors[3])
+    val primary = androidx.compose.ui.graphics.Color(preset.previewColors[0])
+    val secondary = androidx.compose.ui.graphics.Color(preset.previewColors[1])
+    val tertiary = androidx.compose.ui.graphics.Color(preset.previewColors[2])
+    val tileBg = if (preset.isDark) androidx.compose.ui.graphics.Color(0xFF1C2433) else androidx.compose.ui.graphics.Color.White
+    Surface(
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+        color = bg,
+        border = androidx.compose.foundation.BorderStroke(1.dp, androidx.compose.ui.graphics.Color.Gray.copy(alpha = 0.35f)),
+        modifier = Modifier.width(56.dp).height(86.dp)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize().padding(5.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            // Mini header
+            Surface(
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(if (preset == id.terrafix.rtk.ui.theme.ThemePreset.IOS_LIQUID_GLASS) 99.dp else 5.dp),
+                color = if (preset.isDark) androidx.compose.ui.graphics.Color(0xFF263244) else primary,
+                modifier = Modifier.fillMaxWidth().height(16.dp)
+            ) {
+                Box(Modifier.fillMaxSize().padding(horizontal = 4.dp), contentAlignment = Alignment.CenterEnd) {
+                    Surface(shape = androidx.compose.foundation.shape.CircleShape, color = secondary, modifier = Modifier.size(6.dp)) {}
+                }
             }
-        }
-        Text("Mode Dasar (untuk Field Precision)", fontWeight = FontWeight.SemiBold)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ThemeMode.entries.forEach { tm ->
-                FilterChip(s.themeMode == tm, { scope.launch { container.settingsRepo.update { it.copy(themeMode = tm) } } }, label = { Text(tm.name) })
+            // Mini layout blocks per theme
+            when (preset) {
+                id.terrafix.rtk.ui.theme.ThemePreset.KACA_KRISTAL -> {
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(4.dp), color = tileBg, modifier = Modifier.fillMaxWidth().height(12.dp)) {}
+                        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(4.dp), color = tileBg, modifier = Modifier.weight(1f).height(16.dp)) {}
+                            Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(4.dp), color = tileBg, modifier = Modifier.weight(1f).height(16.dp)) {}
+                        }
+                    }
+                }
+                id.terrafix.rtk.ui.theme.ThemePreset.SURVEI_KLASIK -> {
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        repeat(2) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(4.dp), color = tileBg, modifier = Modifier.weight(1f).height(14.dp)) {}
+                                Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(4.dp), color = tileBg, modifier = Modifier.weight(1f).height(14.dp)) {}
+                            }
+                        }
+                    }
+                }
+                id.terrafix.rtk.ui.theme.ThemePreset.TAKTIS_GELAP -> {
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        repeat(4) {
+                            Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(3.dp), color = tileBg, modifier = Modifier.fillMaxWidth().height(6.dp)) {}
+                        }
+                    }
+                }
+                id.terrafix.rtk.ui.theme.ThemePreset.TOPOGRAFI_HANGAT -> {
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(4.dp), color = primary.copy(alpha = 0.25f), modifier = Modifier.fillMaxWidth().height(10.dp)) {}
+                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            repeat(3) {
+                                Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(3.dp), color = tileBg, modifier = Modifier.weight(1f).height(18.dp)) {}
+                            }
+                        }
+                    }
+                }
+                id.terrafix.rtk.ui.theme.ThemePreset.IOS_CERAH -> {
+                    Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(5.dp), color = tileBg, modifier = Modifier.fillMaxWidth().height(32.dp)) {
+                        Column(Modifier.padding(4.dp), verticalArrangement = Arrangement.SpaceEvenly) {
+                            listOf(primary, secondary, tertiary).forEach { c ->
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Surface(shape = androidx.compose.foundation.shape.CircleShape, color = c, modifier = Modifier.size(4.dp)) {}
+                                    Surface(color = androidx.compose.ui.graphics.Color(0xFFD1D1D6), modifier = Modifier.fillMaxWidth().height(2.dp)) {}
+                                }
+                            }
+                        }
+                    }
+                }
+                id.terrafix.rtk.ui.theme.ThemePreset.IOS_GELAP -> {
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(6.dp), color = tileBg, modifier = Modifier.weight(1f).height(15.dp)) {
+                                Box(contentAlignment = Alignment.Center) { Surface(shape = androidx.compose.foundation.shape.CircleShape, color = secondary, modifier = Modifier.size(6.dp)) {} }
+                            }
+                            Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(6.dp), color = tileBg, modifier = Modifier.weight(1f).height(15.dp)) {
+                                Box(contentAlignment = Alignment.Center) { Surface(shape = androidx.compose.foundation.shape.CircleShape, color = tertiary, modifier = Modifier.size(6.dp)) {} }
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(6.dp), color = tileBg, modifier = Modifier.weight(1f).height(15.dp)) {
+                                Box(contentAlignment = Alignment.Center) { Surface(shape = androidx.compose.foundation.shape.CircleShape, color = primary, modifier = Modifier.size(6.dp)) {} }
+                            }
+                            Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(6.dp), color = tileBg, modifier = Modifier.weight(1f).height(15.dp)) {
+                                Box(contentAlignment = Alignment.Center) { Surface(shape = androidx.compose.foundation.shape.CircleShape, color = androidx.compose.ui.graphics.Color(0xFFBF5AF2), modifier = Modifier.size(6.dp)) {} }
+                            }
+                        }
+                    }
+                }
+                id.terrafix.rtk.ui.theme.ThemePreset.IOS_LIQUID_GLASS -> {
+                    Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp), color = tileBg, modifier = Modifier.weight(1f).height(26.dp)) {
+                            Box(contentAlignment = Alignment.Center) { Surface(shape = androidx.compose.foundation.shape.CircleShape, color = secondary, modifier = Modifier.size(6.dp)) {} }
+                        }
+                        Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp), color = tileBg, modifier = Modifier.weight(1f).height(26.dp)) {
+                            Box(contentAlignment = Alignment.Center) { Surface(shape = androidx.compose.foundation.shape.CircleShape, color = tertiary, modifier = Modifier.size(6.dp)) {} }
+                        }
+                    }
+                }
             }
+            // Mini dock
+            Surface(
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(99.dp),
+                color = primary,
+                modifier = Modifier.fillMaxWidth().height(5.dp)
+            ) {}
         }
     }
 }

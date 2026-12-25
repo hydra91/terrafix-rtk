@@ -164,4 +164,59 @@ class MapViewportAndDxfPerfTest {
         assertEquals(64, crop2.srcY)
         assertEquals(64, crop2.srcSize)
     }
+
+    @Test
+    fun classifiesMeasuredGnssVsImportedPointsEvenForWgs84Kml() {
+        val measured = id.terrafix.rtk.data.local.SurveyPointEntity(
+            projectId = 1L, name = "PT1", pointType = "SURVEY", isMeasuredGnss = true, fixQuality = "FIXED"
+        )
+        val csvImported = id.terrafix.rtk.data.local.SurveyPointEntity(
+            projectId = 1L, name = "CSV1", pointType = "INPUT", isMeasuredGnss = false, fixQuality = "IMPORT"
+        )
+        val kmlImported = id.terrafix.rtk.data.local.SurveyPointEntity(
+            projectId = 1L, name = "KML1", pointType = "INPUT", isMeasuredGnss = true, fixQuality = "IMPORT"
+        )
+        val dxfCorner = id.terrafix.rtk.data.local.SurveyPointEntity(
+            projectId = 1L, name = "DXF_S1", pointType = "IMPORT", isMeasuredGnss = false, fixQuality = "IMPORT"
+        )
+        assertEquals(PointOrigin.MEASURED_GNSS, MapViewportMath.classifyPointOrigin(measured))
+        assertEquals(PointOrigin.IMPORTED, MapViewportMath.classifyPointOrigin(csvImported))
+        assertEquals(PointOrigin.IMPORTED, MapViewportMath.classifyPointOrigin(kmlImported))
+        assertEquals(PointOrigin.IMPORTED, MapViewportMath.classifyPointOrigin(dxfCorner))
+    }
+
+    @Test
+    fun extractsUniqueParcelCornersAndClosedSegmentsForStakeout() {
+        // Two adjacent 10x10m parcels sharing 2 boundary corners -> 8 raw vertices, 6 unique corners
+        val p1 = LineArcEntity(
+            id = 1L, projectId = 1L, name = "DXF_BIDANG_1", layerName = "BIDANG", isClosedPolygon = true,
+            verticesSerialized = DxfCodec.serializeVertices(
+                listOf(
+                    GridCoord(564000.0, 225000.0, 0.0),
+                    GridCoord(564010.0, 225000.0, 0.0),
+                    GridCoord(564010.0, 225010.0, 0.0),
+                    GridCoord(564000.0, 225010.0, 0.0)
+                )
+            )
+        )
+        val p2 = LineArcEntity(
+            id = 2L, projectId = 1L, name = "DXF_BIDANG_2", layerName = "BIDANG", isClosedPolygon = true,
+            verticesSerialized = DxfCodec.serializeVertices(
+                listOf(
+                    GridCoord(564000.0, 225010.005, 0.0), // shared corner within 2cm
+                    GridCoord(564010.0, 225010.005, 0.0), // shared corner within 2cm
+                    GridCoord(564010.0, 225020.0, 0.0),
+                    GridCoord(564000.0, 225020.0, 0.0)
+                )
+            )
+        )
+        val parsed = MapViewportMath.parseLines(listOf(p1, p2))
+        val uniqueCorners = MapViewportMath.extractUniqueParcelCorners(parsed, toleranceMeters = 0.02)
+        assertEquals(6, uniqueCorners.size)
+
+        // Closed 4-vertex parcel must produce 4 boundary segments (including closing edge 4->1)
+        val segs = MapViewportMath.parcelSegments(parsed[0])
+        assertEquals(4, segs.size)
+        assertEquals(10.0, segs[3].lengthMeters, 1e-3)
+    }
 }

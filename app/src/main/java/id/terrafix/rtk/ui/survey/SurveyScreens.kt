@@ -596,41 +596,129 @@ fun AreaSurveyScreen(container: AppContainer, onBack: () -> Unit) {
     }
 }
 
+private data class StakeoutTargetItem(
+    val key: String,
+    val name: String,
+    val meta: String,
+    val badge: String,
+    val badgeColor: Color,
+    val group: String, // ALAT | IMPOR | SUDUT
+    val coord: GridCoord
+)
+
 @Composable
-fun PointStakeoutScreen(container: AppContainer, initialPointId: Long?, onBack: () -> Unit) {
+fun PointStakeoutScreen(
+    container: AppContainer,
+    initialPointId: Long? = null,
+    initialCoord: GridCoord? = null,
+    initialLabel: String? = null,
+    onBack: () -> Unit
+) {
     val proj by container.activeProject.collectAsState()
     val points by remember(proj?.id) { container.projectRepo.observePoints(proj?.id ?: 1L) }.collectAsState(emptyList())
     val lines by remember(proj?.id) { container.projectRepo.observeLines(proj?.id ?: 1L) }.collectAsState(emptyList())
     val fix by container.gnss.fixState.collectAsState()
     val crs by container.activeCrs.collectAsState()
     val scope = rememberCoroutineScope()
-    var targetId by remember(initialPointId, proj?.id) { mutableStateOf(initialPointId) }
-    LaunchedEffect(points, initialPointId) {
-        if (targetId == null || points.none { it.id == targetId }) {
-            targetId = initialPointId?.takeIf { id -> points.any { it.id == id } } ?: points.firstOrNull()?.id
+
+    val parsedLines = remember(lines) { MapViewportMath.parseLines(lines) }
+    val parcelCorners = remember(parsedLines) { MapViewportMath.extractUniqueParcelCorners(parsedLines) }
+
+    val allTargets = remember(points, parcelCorners, initialCoord, initialLabel) {
+        val list = mutableListOf<StakeoutTargetItem>()
+        points.forEach { p ->
+            val origin = MapViewportMath.classifyPointOrigin(p)
+            val (group, badge, col) = when (origin) {
+                PointOrigin.MEASURED_GNSS -> Triple("ALAT", "ALAT", TerraFixColors.FixGreen)
+                PointOrigin.IMPORTED -> Triple("IMPOR", "IMPOR", Color(0xFF2563EB))
+                PointOrigin.MANUAL -> Triple("IMPOR", "INPUT", Color(0xFF7C3AED))
+            }
+            list += StakeoutTargetItem(
+                key = "PT_${p.id}",
+                name = p.name,
+                meta = "${p.code.ifEmpty { p.pointType }} • ${p.fixQuality}",
+                badge = badge,
+                badgeColor = col,
+                group = group,
+                coord = GridCoord(p.north, p.east, p.elev)
+            )
+        }
+        val hasSavedCorners = points.any { it.code == "DXF_SUDUT" }
+        parcelCorners.forEach { c ->
+            if (!hasSavedCorners) {
+                list += StakeoutTargetItem(
+                    key = c.idKey,
+                    name = c.name,
+                    meta = "Sudut ${c.parcelName} • Layer ${c.layerName}",
+                    badge = "BIDANG",
+                    badgeColor = Color(0xFF0F766E),
+                    group = "SUDUT",
+                    coord = c.coord
+                )
+            }
+        }
+        if (initialCoord != null && list.none { it.name == initialLabel }) {
+            list.add(
+                0,
+                StakeoutTargetItem(
+                    key = "INIT_COORD",
+                    name = initialLabel ?: "Target Bidang",
+                    meta = "Titik Bidang Impor",
+                    badge = "BIDANG",
+                    badgeColor = Color(0xFF0F766E),
+                    group = "SUDUT",
+                    coord = initialCoord
+                )
+            )
+        }
+        list
+    }
+
+    val alatCount = remember(allTargets) { allTargets.count { it.group == "ALAT" } }
+    val imporCount = remember(allTargets) { allTargets.count { it.group == "IMPOR" } }
+    val sudutCount = remember(allTargets) { allTargets.count { it.group == "SUDUT" } }
+
+    var selectedKey by remember(initialPointId, initialLabel, proj?.id) {
+        mutableStateOf(
+            when {
+                initialPointId != null -> "PT_$initialPointId"
+                initialCoord != null -> allTargets.firstOrNull { it.name == initialLabel }?.key ?: "INIT_COORD"
+                else -> null
+            }
+        )
+    }
+    LaunchedEffect(allTargets) {
+        if (selectedKey == null || allTargets.none { it.key == selectedKey }) {
+            selectedKey = when {
+                initialPointId != null && allTargets.any { it.key == "PT_$initialPointId" } -> "PT_$initialPointId"
+                initialLabel != null && allTargets.any { it.name == initialLabel } -> allTargets.first { it.name == initialLabel }.key
+                else -> allTargets.firstOrNull()?.key
+            }
         }
     }
-    val targetIdx = points.indexOfFirst { it.id == targetId }
-    val target = points.getOrNull(targetIdx)
+
+    val targetIdx = allTargets.indexOfFirst { it.key == selectedKey }
+    val target = allTargets.getOrNull(targetIdx)
     val liveGrid = if (fix.connected) container.computeLiveGrid(fix) else GridCoord(0.0, 0.0, 0.0)
     var msg by remember { mutableStateOf("") }
     var showPointListDialog by remember { mutableStateOf(false) }
     var pointSearch by remember { mutableStateOf("") }
+    var pickerTab by remember { mutableStateOf("ALL") } // ALL | ALAT | IMPOR | SUDUT
 
-    val targetCoord = target?.let { GridCoord(it.north, it.east, it.elev) }
+    val targetCoord = target?.coord
     val targetWgs = remember(targetCoord, crs) {
         targetCoord?.let { runCatching { GeodesyEngine.gridToWgs84(it, crs) }.getOrNull() }
     }
     val targetCrsWarn = remember(targetCoord, crs) {
         targetCoord?.let { MapViewportMath.diagnoseCrsMismatch(it, crs) }
     }
-    val stakeFocus = remember(target?.id) {
-        targetCoord?.let { MapFocusRequest(center = it, spanMeters = 45.0, label = target?.name.orEmpty(), seq = target?.id ?: 0L) }
+    val stakeFocus = remember(target?.key) {
+        targetCoord?.let { MapFocusRequest(center = it, spanMeters = 45.0, label = target?.name.orEmpty(), seq = target?.key.hashCode().toLong()) }
     }
 
     val delta = remember(liveGrid, target) {
         if (target != null && fix.connected) {
-            StakeoutGeometry.pointStakeout(liveGrid, GridCoord(target.north, target.east, target.elev), fix.headingDeg)
+            StakeoutGeometry.pointStakeout(liveGrid, target.coord, fix.headingDeg)
         } else null
     }
     LaunchedEffect(delta?.horizontalDist) {
@@ -647,7 +735,11 @@ fun PointStakeoutScreen(container: AppContainer, initialPointId: Long?, onBack: 
             ) {
                 Column(Modifier.weight(1f)) {
                     Text("Proyek Aktif: ${proj?.name ?: "Proyek_Default"}", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                    Text("CRS: ${crs.id} • ${points.size} titik tersedia", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        "CRS: ${crs.id} • Alat: $alatCount | Impor: $imporCount | Sudut Bidang: $sudutCount",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
                 OutlinedButton(
                     onClick = { showPointListDialog = true },
@@ -660,11 +752,11 @@ fun PointStakeoutScreen(container: AppContainer, initialPointId: Long?, onBack: 
             }
         }
 
-        if (points.isEmpty()) {
-            Text("Belum ada titik di proyek aktif (${proj?.name ?: "-"}). Tambahkan titik dulu di Proyek -> Daftar Titik atau Impor CSV/DXF.")
+        if (allTargets.isEmpty()) {
+            Text("Belum ada titik atau bidang impor di proyek aktif (${proj?.name ?: "-"}). Ukur titik dulu atau impor DXF/CSV/KML.")
         } else {
             val haptic = LocalHapticFeedback.current
-            // Prev / Select Target / Next bar for active project points
+            // Prev / Select Target / Next bar for active project points & DXF corners
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -672,7 +764,7 @@ fun PointStakeoutScreen(container: AppContainer, initialPointId: Long?, onBack: 
             ) {
                 OutlinedButton(
                     enabled = targetIdx > 0,
-                    onClick = { targetId = points[targetIdx - 1].id },
+                    onClick = { selectedKey = allTargets[targetIdx - 1].key },
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
                 ) { Text("◀") }
                 Button(
@@ -680,14 +772,14 @@ fun PointStakeoutScreen(container: AppContainer, initialPointId: Long?, onBack: 
                     modifier = Modifier.weight(1f)
                 ) {
                     Text(
-                        if (target != null) "Target: ${target.name} (${targetIdx + 1}/${points.size})" else "Pilih Titik Target",
+                        if (target != null) "[${target.badge}] ${target.name} (${targetIdx + 1}/${allTargets.size})" else "Pilih Titik Target",
                         fontWeight = FontWeight.Bold,
                         maxLines = 1
                     )
                 }
                 OutlinedButton(
-                    enabled = targetIdx in 0 until points.lastIndex,
-                    onClick = { targetId = points[targetIdx + 1].id },
+                    enabled = targetIdx in 0 until allTargets.lastIndex,
+                    onClick = { selectedKey = allTargets[targetIdx + 1].key },
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
                 ) { Text("▶") }
             }
@@ -737,9 +829,14 @@ fun PointStakeoutScreen(container: AppContainer, initialPointId: Long?, onBack: 
                 }
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("Target: ${target.name}  [${target.code.ifEmpty { target.pointType }} • ${target.fixQuality}]", fontWeight = FontWeight.Bold)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Surface(shape = RoundedCornerShape(6.dp), color = target.badgeColor.copy(alpha = 0.16f)) {
+                                Text(target.badge, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = target.badgeColor, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                            }
+                            Text("Target: ${target.name} (${target.meta})", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        }
                         Text(
-                            String.format(Locale.US, "N: %.3f  E: %.3f  Z: %.3f", target.north, target.east, target.elev),
+                            String.format(Locale.US, "N: %.3f  E: %.3f  Z: %.3f", targetCoord.north, targetCoord.east, targetCoord.elev),
                             style = CoordMonoStyle,
                             fontSize = 12.sp
                         )
@@ -773,58 +870,72 @@ fun PointStakeoutScreen(container: AppContainer, initialPointId: Long?, onBack: 
     }
 
     if (showPointListDialog) {
-        val matchedPoints = remember(points, pointSearch) {
-            points.filter {
-                pointSearch.isBlank() ||
-                    it.name.contains(pointSearch, true) ||
-                    it.code.contains(pointSearch, true) ||
-                    it.fixQuality.contains(pointSearch, true)
+        val matchedItems = remember(allTargets, pickerTab, pointSearch) {
+            allTargets.filter { item ->
+                val tabOk = pickerTab == "ALL" || item.group == pickerTab
+                val searchOk = pointSearch.isBlank() ||
+                    item.name.contains(pointSearch, true) ||
+                    item.meta.contains(pointSearch, true)
+                tabOk && searchOk
             }
         }
         AlertDialog(
             onDismissRequest = { showPointListDialog = false },
             title = {
                 Column {
-                    Text("Daftar Titik Proyek (${points.size})", fontWeight = FontWeight.Bold)
+                    Text("Pilih Target Stakeout (${allTargets.size})", fontWeight = FontWeight.Bold)
                     Text("${proj?.name ?: "-"} • CRS: ${crs.id}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        FilterChip(pickerTab == "ALL", { pickerTab = "ALL" }, label = { Text("Semua (${allTargets.size})", fontSize = 11.sp) })
+                        FilterChip(pickerTab == "ALAT", { pickerTab = "ALAT" }, label = { Text("Titik Alat ($alatCount)", fontSize = 11.sp) })
+                        FilterChip(pickerTab == "IMPOR", { pickerTab = "IMPOR" }, label = { Text("Titik Impor ($imporCount)", fontSize = 11.sp) })
+                        if (sudutCount > 0) {
+                            FilterChip(pickerTab == "SUDUT", { pickerTab = "SUDUT" }, label = { Text("Sudut Bidang ($sudutCount)", fontSize = 11.sp) })
+                        }
+                    }
                     OutlinedTextField(
                         value = pointSearch,
                         onValueChange = { pointSearch = it },
-                        label = { Text("Cari nama titik / kode...") },
+                        label = { Text("Cari nama titik / bidang / kode...") },
                         modifier = Modifier.fillMaxWidth()
                     )
-                    if (matchedPoints.isEmpty()) {
-                        Text("Tidak ada titik yang cocok di proyek ini.", style = MaterialTheme.typography.bodySmall)
+                    if (matchedItems.isEmpty()) {
+                        Text("Tidak ada titik yang cocok di kategori ini.", style = MaterialTheme.typography.bodySmall)
                     } else {
                         LazyColumn(
-                            modifier = Modifier.heightIn(max = 340.dp).fillMaxWidth(),
+                            modifier = Modifier.heightIn(max = 330.dp).fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            items(matchedPoints, key = { it.id }) { p ->
-                                val isSel = p.id == targetId
-                                val g = GridCoord(p.north, p.east, p.elev)
-                                val wgs = remember(p.id, p.north, p.east, crs.id) {
-                                    runCatching { GeodesyEngine.gridToWgs84(g, crs) }.getOrNull()
+                            items(matchedItems, key = { it.key }) { item ->
+                                val isSel = item.key == selectedKey
+                                val wgs = remember(item.key, crs.id) {
+                                    runCatching { GeodesyEngine.gridToWgs84(item.coord, crs) }.getOrNull()
                                 }
-                                val dist = if (fix.connected) formatDistAndDir(liveGrid, g) else ""
+                                val dist = if (fix.connected) formatDistAndDir(liveGrid, item.coord) else ""
                                 Card(
                                     colors = CardDefaults.cardColors(
                                         containerColor = if (isSel) TerraFixColors.PrimaryTeal.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surface
                                     ),
                                     border = if (isSel) BorderStroke(1.dp, TerraFixColors.PrimaryTeal) else null,
                                     modifier = Modifier.fillMaxWidth().clickable {
-                                        targetId = p.id
+                                        selectedKey = item.key
                                         showPointListDialog = false
                                     }
                                 ) {
                                     Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Surface(shape = RoundedCornerShape(6.dp), color = item.badgeColor.copy(alpha = 0.16f)) {
+                                                Text(item.badge, fontSize = 9.sp, fontWeight = FontWeight.Bold, color = item.badgeColor, modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp))
+                                            }
                                             Text(
-                                                "${p.name} [${p.code.ifEmpty { p.pointType }} • ${p.fixQuality}]" + if (isSel) " ✓" else "",
+                                                item.name + if (isSel) " ✓" else "",
                                                 fontWeight = FontWeight.Bold,
                                                 fontSize = 13.sp,
                                                 modifier = Modifier.weight(1f)
@@ -834,13 +945,13 @@ fun PointStakeoutScreen(container: AppContainer, initialPointId: Long?, onBack: 
                                             }
                                         }
                                         Text(
-                                            String.format(Locale.US, "N: %.3f  E: %.3f  Z: %.3f", p.north, p.east, p.elev),
+                                            String.format(Locale.US, "N: %.3f  E: %.3f  Z: %.3f", item.coord.north, item.coord.east, item.coord.elev),
                                             style = CoordMonoStyle,
                                             fontSize = 11.sp
                                         )
                                         wgs?.let { w ->
                                             Text(
-                                                String.format(Locale.US, "WGS84: %.6f°, %.6f°", w.latDeg, w.lonDeg),
+                                                String.format(Locale.US, "WGS84: %.6f°, %.6f° • %s", w.latDeg, w.lonDeg, item.meta),
                                                 fontSize = 10.sp,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
@@ -862,39 +973,180 @@ fun LineArcStakeoutScreen(container: AppContainer, initialLineId: Long?, onBack:
     val proj by container.activeProject.collectAsState()
     val lines by remember(proj?.id) { container.projectRepo.observeLines(proj?.id ?: 1L) }.collectAsState(emptyList())
     val fix by container.gnss.fixState.collectAsState()
-    var lineId by remember(initialLineId, lines) { mutableStateOf(initialLineId ?: lines.firstOrNull()?.id) }
-    val selected = lines.firstOrNull { it.id == lineId }
+    val crs by container.activeCrs.collectAsState()
+    val parsedLines = remember(lines) { MapViewportMath.parseLines(lines) }
+    var lineId by remember(initialLineId, proj?.id) { mutableStateOf(initialLineId) }
+    LaunchedEffect(parsedLines) {
+        if (lineId == null || parsedLines.none { it.id == lineId }) {
+            lineId = initialLineId?.takeIf { id -> parsedLines.any { it.id == id } } ?: parsedLines.firstOrNull()?.id
+        }
+    }
+    val selectedIdx = parsedLines.indexOfFirst { it.id == lineId }
+    val selectedParsed = parsedLines.getOrNull(selectedIdx)
+    val selectedRaw = lines.firstOrNull { it.id == lineId }
+    val segments = remember(selectedParsed) { selectedParsed?.let { MapViewportMath.parcelSegments(it) } ?: emptyList() }
+    var segIdx by remember(lineId) { mutableStateOf(0) }
+    val activeSeg = segments.getOrNull(segIdx.coerceIn(0, (segments.size - 1).coerceAtLeast(0)))
     val liveGrid = if (fix.connected) container.computeLiveGrid(fix) else null
+    var showLinePicker by remember { mutableStateOf(false) }
+    var lineSearch by remember { mutableStateOf("") }
 
-    SubScreenScaffold("Stakeout Garis / Busur", onBack) {
-        if (lines.isEmpty()) {
-            Text("Belum ada garis/busur. Buat dulu di Proyek -> Garis / Busur.")
-        } else {
+    SubScreenScaffold("Stakeout Garis / Bidang", onBack) {
+        Card(Modifier.fillMaxWidth()) {
             Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                lines.take(15).forEach { l -> FilterChip(l.id == lineId, { lineId = l.id }, label = { Text(l.name) }) }
+                Column(Modifier.weight(1f)) {
+                    Text("Proyek Aktif: ${proj?.name ?: "Proyek_Default"}", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Text("CRS: ${crs.id} • ${parsedLines.size} bidang / garis impor", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                OutlinedButton(
+                    onClick = { showLinePicker = true },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                ) {
+                    Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Pilih Bidang", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
             }
-            selected?.let { l ->
-                val verts = remember(l.verticesSerialized) { DxfCodec.parseVertices(l.verticesSerialized) }
-                SurveyCanvas(points = emptyList(), lines = listOf(l), liveGrid = liveGrid, modifier = Modifier.fillMaxWidth().height(210.dp).clip(RoundedCornerShape(16.dp)))
-                if (verts.size >= 2 && liveGrid != null) {
-                    val d = if (l.isArc && verts.size >= 3) {
-                        StakeoutGeometry.arcStakeout(liveGrid, verts[0], verts[1], verts[2])
-                    } else {
-                        StakeoutGeometry.lineStakeout(liveGrid, verts.first(), verts.last())
+        }
+
+        if (parsedLines.isEmpty()) {
+            Text("Belum ada garis atau bidang impor. Impor DXF/KML atau buat garis dulu di Proyek -> Garis / Busur.")
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedButton(
+                    enabled = selectedIdx > 0,
+                    onClick = { lineId = parsedLines[selectedIdx - 1].id },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                ) { Text("◀") }
+                Button(
+                    onClick = { showLinePicker = true },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        if (selectedParsed != null) "${selectedParsed.name} (${selectedIdx + 1}/${parsedLines.size})" else "Pilih Bidang / Garis",
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                }
+                OutlinedButton(
+                    enabled = selectedIdx in 0 until parsedLines.lastIndex,
+                    onClick = { lineId = parsedLines[selectedIdx + 1].id },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                ) { Text("▶") }
+            }
+
+            if (selectedParsed != null && selectedRaw != null) {
+                if (segments.size > 1) {
+                    Text("Pilih Sisi / Batas Bidang (${segments.size} sisi):", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        segments.forEachIndexed { idx, seg ->
+                            FilterChip(
+                                selected = segIdx == idx,
+                                onClick = { segIdx = idx },
+                                label = { Text("${seg.label} (${String.format(Locale.US, "%.1fm", seg.lengthMeters)})", fontSize = 11.sp) }
+                            )
+                        }
                     }
+                }
+                val focusReq = remember(selectedParsed.id) {
+                    MapFocusRequest(selectedParsed.center, spanMeters = selectedParsed.spanMeters * 1.3, label = selectedParsed.name, seq = selectedParsed.id)
+                }
+                SurveyCanvas(
+                    points = emptyList(),
+                    lines = listOf(selectedRaw),
+                    liveGrid = liveGrid,
+                    stakeTarget = activeSeg?.end,
+                    focusRequest = focusReq,
+                    crs = crs,
+                    basemap = BasemapLayer.ESRI_SATELLITE,
+                    modifier = Modifier.fillMaxWidth().height(230.dp).clip(RoundedCornerShape(16.dp))
+                )
+                activeSeg?.let { seg ->
+                    val wgsStart = remember(seg, crs.id) { runCatching { GeodesyEngine.gridToWgs84(seg.start, crs) }.getOrNull() }
                     Card(Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(12.dp)) {
-                            Text(String.format(Locale.US, "Station (STA): %.3f m", d.station), style = CoordMonoStyle)
-                            Text(String.format(Locale.US, "Offset: %.3f m (%s)", kotlin.math.abs(d.offsetRight), if (d.offsetRight >= 0) "Kanan" else "Kiri"), fontWeight = FontWeight.Bold)
-                            Text(String.format(Locale.US, "Cut/Fill ΔZ: %+.3f m", d.cutFillZ))
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text("${selectedParsed.name} • ${seg.label} (Panjang ${String.format(Locale.US, "%.3f m", seg.lengthMeters)})", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Text(String.format(Locale.US, "Awal : N %.3f  E %.3f", seg.start.north, seg.start.east), style = CoordMonoStyle, fontSize = 11.sp)
+                            Text(String.format(Locale.US, "Akhir: N %.3f  E %.3f", seg.end.north, seg.end.east), style = CoordMonoStyle, fontSize = 11.sp)
+                            wgsStart?.let { w ->
+                                Text(String.format(Locale.US, "WGS84 Awal: %.6f°, %.6f°", w.latDeg, w.lonDeg), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            if (liveGrid != null) {
+                                HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                                val d = if (selectedRaw.isArc && selectedParsed.vertices.size >= 3) {
+                                    StakeoutGeometry.arcStakeout(liveGrid, selectedParsed.vertices[0], selectedParsed.vertices[1], selectedParsed.vertices[2])
+                                } else {
+                                    StakeoutGeometry.lineStakeout(liveGrid, seg.start, seg.end)
+                                }
+                                Text(String.format(Locale.US, "Station (STA): %.3f m", d.station), style = CoordMonoStyle)
+                                Text(String.format(Locale.US, "Offset: %.3f m (%s)", kotlin.math.abs(d.offsetRight), if (d.offsetRight >= 0) "Kanan" else "Kiri"), fontWeight = FontWeight.Bold, color = TerraFixColors.AccentAmber)
+                                Text(String.format(Locale.US, "Cut/Fill ΔZ: %+.3f m", d.cutFillZ))
+                            } else {
+                                Text("Hubungkan alat / Simulator untuk panduan STA & Offset real-time.", fontSize = 11.sp)
+                            }
                         }
                     }
                 }
             }
         }
+    }
+
+    if (showLinePicker) {
+        val matched = remember(parsedLines, lineSearch) {
+            parsedLines.filter { lineSearch.isBlank() || it.name.contains(lineSearch, true) || it.layerName.contains(lineSearch, true) }
+        }
+        AlertDialog(
+            onDismissRequest = { showLinePicker = false },
+            title = { Text("Pilih Bidang / Garis (${parsedLines.size})", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = lineSearch,
+                        onValueChange = { lineSearch = it },
+                        label = { Text("Cari nama bidang / layer...") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    LazyColumn(
+                        modifier = Modifier.heightIn(max = 330.dp).fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        items(matched, key = { it.id }) { pl ->
+                            val isSel = pl.id == lineId
+                            Card(
+                                colors = CardDefaults.cardColors(
+                                    containerColor = if (isSel) TerraFixColors.PrimaryTeal.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surface
+                                ),
+                                modifier = Modifier.fillMaxWidth().clickable {
+                                    lineId = pl.id
+                                    showLinePicker = false
+                                }
+                            ) {
+                                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text("📐 ${pl.name} (${pl.vertices.size} simpul)" + if (isSel) " ✓" else "", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                    Text(
+                                        String.format(Locale.US, "Pusat: N %.2f  E %.2f • Layer: %s", pl.center.north, pl.center.east, pl.layerName),
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showLinePicker = false }) { Text("Tutup") } }
+        )
     }
 }
 

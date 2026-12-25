@@ -27,6 +27,7 @@ import id.terrafix.rtk.core.geodesy.*
 import id.terrafix.rtk.core.io.*
 import id.terrafix.rtk.data.local.*
 import id.terrafix.rtk.ui.shell.SubScreenScaffold
+import id.terrafix.rtk.ui.survey.MapViewportMath
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -268,14 +269,34 @@ fun ImportExportScreen(
                                 }
                             }
                             if (lineBatch.isNotEmpty()) container.projectRepo.saveLines(lineBatch)
-                            if (repPoints.isNotEmpty()) {
-                                container.projectRepo.savePoints(repPoints.take(500).mapIndexed { idx, p ->
-                                    SurveyPointEntity(
-                                        projectId = activeProj.id, name = "DXF_PT${idx + 1}", pointType = "INPUT", isMeasuredGnss = false,
-                                        north = p.north, east = p.east, elev = p.elev, code = "DXF", layerName = p.layer, fixQuality = "IMPORT"
+                            val importedPts = buildList {
+                                repPoints.take(500).forEachIndexed { idx, p ->
+                                    add(
+                                        SurveyPointEntity(
+                                            projectId = activeProj.id, name = "DXF_PT${idx + 1}", pointType = "IMPORT", isMeasuredGnss = false,
+                                            north = p.north, east = p.east, elev = p.elev, code = "DXF", layerName = p.layer, fixQuality = "IMPORT"
+                                        )
                                     )
-                                })
+                                }
+                                // Also extract unique parcel corner vertices so cadastral DXFs appear in Daftar Titik & Stakeout
+                                if (lineBatch.isNotEmpty() && repPoints.size < 20) {
+                                    val corners = MapViewportMath.extractUniqueParcelCorners(
+                                        MapViewportMath.parseLines(lineBatch),
+                                        toleranceMeters = 0.02,
+                                        maxPoints = 2000
+                                    )
+                                    corners.forEach { c ->
+                                        add(
+                                            SurveyPointEntity(
+                                                projectId = activeProj.id, name = c.name, pointType = "IMPORT", isMeasuredGnss = false,
+                                                north = c.coord.north, east = c.coord.east, elev = c.coord.elev,
+                                                code = "DXF_SUDUT", layerName = c.layerName, fixQuality = "IMPORT"
+                                            )
+                                        )
+                                    }
+                                }
                             }
+                            if (importedPts.isNotEmpty()) container.projectRepo.savePoints(importedPts)
 
                             val allCoords = buildList {
                                 repPoints.forEach { add(GridCoord(it.north, it.east, it.elev)) }
@@ -283,7 +304,7 @@ fun ImportExportScreen(
                                 repPolys.forEach { addAll(it.vertices) }
                             }
                             focusReq = computeBoundsFocus(allCoords, "Bidang DXF (${repPolys.size} bidang, ${repLines.size} garis)")
-                            "DXF berhasil dimuat (${repPolys.size} bidang, ${repLines.size} garis, ${repPoints.size} titik • ${targetCrs.id})."
+                            "DXF berhasil dimuat (${repPolys.size} bidang, ${repLines.size} garis, ${importedPts.size} titik impor • ${targetCrs.id})."
                         }
                         "KML", "GEOJSON" -> {
                             val pts = if (format == "KML") KmlGeoJsonCodec.parseKml(text) else KmlGeoJsonCodec.parseGeoJson(text)

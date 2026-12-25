@@ -1,7 +1,10 @@
 package id.terrafix.rtk.ui.project
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Flag
@@ -9,6 +12,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -18,9 +22,12 @@ import id.terrafix.rtk.core.io.DxfCodec
 import id.terrafix.rtk.data.local.*
 import id.terrafix.rtk.ui.shell.SubScreenScaffold
 import id.terrafix.rtk.ui.survey.MapViewportMath
+import id.terrafix.rtk.ui.survey.PointOrigin
 import id.terrafix.rtk.ui.theme.CoordMonoStyle
 import id.terrafix.rtk.ui.theme.TerraFixColors
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 
 @Composable
@@ -185,14 +192,23 @@ fun SinglePointLocScreen(container: AppContainer, onBack: () -> Unit) {
 }
 
 @Composable
-fun PointsScreen(container: AppContainer, onBack: () -> Unit, onStakeout: (Long) -> Unit) {
+fun PointsScreen(
+    container: AppContainer,
+    onBack: () -> Unit,
+    onStakeout: (Long) -> Unit,
+    onStakeoutCoord: (GridCoord, String) -> Unit = { _, _ -> }
+) {
     val proj by container.activeProject.collectAsState()
     val crs by container.activeCrs.collectAsState()
     val points by remember(proj?.id) { container.projectRepo.observePoints(proj?.id ?: 1L) }.collectAsState(emptyList())
+    val lines by remember(proj?.id) { container.projectRepo.observeLines(proj?.id ?: 1L) }.collectAsState(emptyList())
     val scope = rememberCoroutineScope()
     var query by remember { mutableStateOf("") }
+    var activeTab by remember { mutableStateOf("ALL") } // ALL | ALAT | IMPOR | SUDUT
     var showAdd by remember { mutableStateOf(false) }
     var showAll by remember { mutableStateOf(false) }
+    var extractMsg by remember { mutableStateOf("") }
+    var isExtracting by remember { mutableStateOf(false) }
 
     var addName by remember { mutableStateOf("BM01") }
     var addN by remember { mutableStateOf("") }
@@ -200,15 +216,79 @@ fun PointsScreen(container: AppContainer, onBack: () -> Unit, onStakeout: (Long)
     var addZ by remember { mutableStateOf("0.0") }
     var addCode by remember { mutableStateOf("BM") }
 
+    val measuredPoints = remember(points) { points.filter { MapViewportMath.classifyPointOrigin(it) == PointOrigin.MEASURED_GNSS } }
+    val importedPoints = remember(points) { points.filter { MapViewportMath.classifyPointOrigin(it) != PointOrigin.MEASURED_GNSS } }
+    val parsedLines = remember(lines) { MapViewportMath.parseLines(lines) }
+    val parcelCorners = remember(parsedLines) { MapViewportMath.extractUniqueParcelCorners(parsedLines) }
+    val hasSavedDxfCorners = remember(importedPoints) { importedPoints.any { it.code == "DXF_SUDUT" } }
+
     SubScreenScaffold("Daftar Titik (${points.size})", onBack) {
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text("Proyek Aktif: ${proj?.name ?: "Proyek_Default"}", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                Text("CRS: ${crs.name} (${crs.id})", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    "CRS: ${crs.id} • Alat: ${measuredPoints.size} | Impor: ${importedPoints.size} | Sudut Bidang: ${parcelCorners.size}",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
+
+        // Separate filter tabs: Semua | Titik Alat | Titik Impor | Sudut Bidang DXF
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            FilterChip(activeTab == "ALL", { activeTab = "ALL"; showAll = false }, label = { Text("Semua (${points.size})", fontSize = 11.sp) })
+            FilterChip(activeTab == "ALAT", { activeTab = "ALAT"; showAll = false }, label = { Text("Titik Alat (${measuredPoints.size})", fontSize = 11.sp) })
+            FilterChip(activeTab == "IMPOR", { activeTab = "IMPOR"; showAll = false }, label = { Text("Titik Impor (${importedPoints.size})", fontSize = 11.sp) })
+            FilterChip(activeTab == "SUDUT", { activeTab = "SUDUT"; showAll = false }, label = { Text("Sudut Bidang (${parcelCorners.size})", fontSize = 11.sp) })
+        }
+
+        if (parcelCorners.isNotEmpty() && !hasSavedDxfCorners && (activeTab == "IMPOR" || activeTab == "SUDUT")) {
+            OutlinedButton(
+                enabled = !isExtracting,
+                onClick = {
+                    val activeProj = proj ?: return@OutlinedButton
+                    scope.launch {
+                        isExtracting = true
+                        val savedCount = withContext(Dispatchers.IO) {
+                            val batch = parcelCorners.map { c ->
+                                SurveyPointEntity(
+                                    projectId = activeProj.id,
+                                    name = c.name,
+                                    pointType = "IMPORT",
+                                    isMeasuredGnss = false,
+                                    north = c.coord.north,
+                                    east = c.coord.east,
+                                    elev = c.coord.elev,
+                                    code = "DXF_SUDUT",
+                                    layerName = c.layerName,
+                                    fixQuality = "IMPORT"
+                                )
+                            }
+                            container.projectRepo.savePoints(batch)
+                            batch.size
+                        }
+                        isExtracting = false
+                        extractMsg = "$savedCount sudut bidang DXF berhasil disimpan ke Titik Impor!"
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    if (isExtracting) "Mengekstrak sudut bidang..." else "Simpan ${parcelCorners.size} Sudut Bidang DXF ke Titik Impor",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+        if (extractMsg.isNotEmpty()) {
+            Text(extractMsg, color = TerraFixColors.PrimaryTeal, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        }
+
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(query, { query = it }, label = { Text("Cari nama / kode") }, modifier = Modifier.weight(1f))
+            OutlinedTextField(query, { query = it }, label = { Text("Cari nama / kode / bidang") }, modifier = Modifier.weight(1f))
             Button(onClick = { showAdd = !showAdd }) { Text("+ Input") }
         }
         if (showAdd) {
@@ -242,46 +322,122 @@ fun PointsScreen(container: AppContainer, onBack: () -> Unit, onStakeout: (Long)
                 }
             }
         }
-        val filtered = remember(points, query) {
-            points.filter { query.isBlank() || it.name.contains(query, true) || it.code.contains(query, true) }
-        }
-        val visible = if (showAll) filtered else filtered.take(100)
-        visible.forEach { pt ->
-            val g = GridCoord(pt.north, pt.east, pt.elev)
-            val wgs = remember(pt.id, pt.north, pt.east, crs.id) {
-                runCatching { GeodesyEngine.gridToWgs84(g, crs) }.getOrNull()
+
+        if (activeTab == "SUDUT") {
+            val filteredCorners = remember(parcelCorners, query) {
+                parcelCorners.filter {
+                    query.isBlank() || it.name.contains(query, true) || it.parcelName.contains(query, true) || it.layerName.contains(query, true)
+                }
             }
-            val warn = remember(pt.id, pt.north, pt.east, crs.id) {
-                MapViewportMath.diagnoseCrsMismatch(g, crs)
-            }
-            Card(Modifier.fillMaxWidth()) {
-                Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("${pt.name}  [${pt.code.ifEmpty { pt.pointType }} • ${pt.fixQuality}]", fontWeight = FontWeight.Bold)
-                        Text(String.format(Locale.US, "N: %.3f  E: %.3f  Z: %.3f", pt.north, pt.east, pt.elev), style = CoordMonoStyle, fontSize = 12.sp)
-                        wgs?.let { w ->
-                            Text(
-                                String.format(Locale.US, "WGS84: %.6f°, %.6f°", w.latDeg, w.lonDeg),
-                                fontSize = 11.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        if (warn != null) {
-                            Text("⚠ $warn", fontSize = 10.sp, color = TerraFixColors.AccentAmber, fontWeight = FontWeight.SemiBold)
+            if (filteredCorners.isEmpty()) {
+                Text("Belum ada bidang DXF/KML yang diimpor di proyek ini.", style = MaterialTheme.typography.bodySmall)
+            } else {
+                val visibleCorners = if (showAll) filteredCorners else filteredCorners.take(100)
+                visibleCorners.forEach { c ->
+                    val wgs = remember(c.idKey, crs.id) { runCatching { GeodesyEngine.gridToWgs84(c.coord, crs) }.getOrNull() }
+                    val warn = remember(c.idKey, crs.id) { MapViewportMath.diagnoseCrsMismatch(c.coord, crs) }
+                    Card(Modifier.fillMaxWidth()) {
+                        Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Surface(shape = RoundedCornerShape(6.dp), color = Color(0xFF0F766E).copy(alpha = 0.16f)) {
+                                        Text("BIDANG", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F766E), modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp))
+                                    }
+                                    Text(c.name, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                }
+                                Text(String.format(Locale.US, "N: %.3f  E: %.3f  Z: %.3f", c.coord.north, c.coord.east, c.coord.elev), style = CoordMonoStyle, fontSize = 12.sp)
+                                wgs?.let { w ->
+                                    Text(String.format(Locale.US, "WGS84: %.6f°, %.6f° • Layer: %s", w.latDeg, w.lonDeg, c.layerName), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                if (warn != null) {
+                                    Text("⚠ $warn", fontSize = 10.sp, color = TerraFixColors.AccentAmber, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                            IconButton(onClick = { onStakeoutCoord(c.coord, c.name) }) {
+                                Icon(Icons.Default.Flag, contentDescription = "Stakeout Sudut", tint = TerraFixColors.AccentAmber)
+                            }
                         }
                     }
-                    IconButton(onClick = { onStakeout(pt.id) }) {
-                        Icon(Icons.Default.Flag, contentDescription = "Stakeout", tint = TerraFixColors.AccentAmber)
-                    }
-                    IconButton(onClick = { scope.launch { container.projectRepo.deletePoint(pt) } }) {
-                        Icon(Icons.Default.Delete, contentDescription = "Hapus")
+                }
+                if (!showAll && filteredCorners.size > 100) {
+                    OutlinedButton(onClick = { showAll = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Tampilkan Semua (${filteredCorners.size} sudut bidang)")
                     }
                 }
             }
-        }
-        if (!showAll && filtered.size > 100) {
-            OutlinedButton(onClick = { showAll = true }, modifier = Modifier.fillMaxWidth()) {
-                Text("Tampilkan Semua (${filtered.size} titik)")
+        } else {
+            val baseList = when (activeTab) {
+                "ALAT" -> measuredPoints
+                "IMPOR" -> importedPoints
+                else -> points
+            }
+            val filtered = remember(baseList, query) {
+                baseList.filter { query.isBlank() || it.name.contains(query, true) || it.code.contains(query, true) || it.layerName.contains(query, true) }
+            }
+            if (filtered.isEmpty()) {
+                Text(
+                    when (activeTab) {
+                        "ALAT" -> "Belum ada titik yang diambil menggunakan alat GNSS di proyek ini."
+                        "IMPOR" -> "Belum ada titik impor di proyek ini. Impor CSV/DXF/KML atau klik tombol Ekstrak Sudut Bidang di atas."
+                        else -> "Belum ada titik tersimpan di proyek ini."
+                    },
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+            val visible = if (showAll) filtered else filtered.take(100)
+            visible.forEach { pt ->
+                val origin = MapViewportMath.classifyPointOrigin(pt)
+                val badgeText = when (origin) {
+                    PointOrigin.MEASURED_GNSS -> "ALAT"
+                    PointOrigin.IMPORTED -> "IMPOR"
+                    PointOrigin.MANUAL -> "INPUT"
+                }
+                val badgeColor = when (origin) {
+                    PointOrigin.MEASURED_GNSS -> TerraFixColors.FixGreen
+                    PointOrigin.IMPORTED -> Color(0xFF2563EB)
+                    PointOrigin.MANUAL -> Color(0xFF7C3AED)
+                }
+                val g = GridCoord(pt.north, pt.east, pt.elev)
+                val wgs = remember(pt.id, pt.north, pt.east, crs.id) {
+                    runCatching { GeodesyEngine.gridToWgs84(g, crs) }.getOrNull()
+                }
+                val warn = remember(pt.id, pt.north, pt.east, crs.id) {
+                    MapViewportMath.diagnoseCrsMismatch(g, crs)
+                }
+                Card(Modifier.fillMaxWidth()) {
+                    Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Surface(shape = RoundedCornerShape(6.dp), color = badgeColor.copy(alpha = 0.16f)) {
+                                    Text(badgeText, fontSize = 9.sp, fontWeight = FontWeight.Bold, color = badgeColor, modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp))
+                                }
+                                Text("${pt.name}  [${pt.code.ifEmpty { pt.pointType }} • ${pt.fixQuality}]", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            }
+                            Text(String.format(Locale.US, "N: %.3f  E: %.3f  Z: %.3f", pt.north, pt.east, pt.elev), style = CoordMonoStyle, fontSize = 12.sp)
+                            wgs?.let { w ->
+                                Text(
+                                    String.format(Locale.US, "WGS84: %.6f°, %.6f°", w.latDeg, w.lonDeg),
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (warn != null) {
+                                Text("⚠ $warn", fontSize = 10.sp, color = TerraFixColors.AccentAmber, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                        IconButton(onClick = { onStakeout(pt.id) }) {
+                            Icon(Icons.Default.Flag, contentDescription = "Stakeout", tint = TerraFixColors.AccentAmber)
+                        }
+                        IconButton(onClick = { scope.launch { container.projectRepo.deletePoint(pt) } }) {
+                            Icon(Icons.Default.Delete, contentDescription = "Hapus")
+                        }
+                    }
+                }
+            }
+            if (!showAll && filtered.size > 100) {
+                OutlinedButton(onClick = { showAll = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Tampilkan Semua (${filtered.size} titik)")
+                }
             }
         }
     }

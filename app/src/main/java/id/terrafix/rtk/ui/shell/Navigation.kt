@@ -18,7 +18,13 @@ sealed interface Screen {
     data object MapSurvey : Screen
     data object PointSurvey : Screen
     data object AreaSurvey : Screen
-    data class PointStakeout(val initialPointId: Long? = null) : Screen
+    data class PointStakeout(
+        val initialPointId: Long? = null,
+        val initialTargetN: Double? = null,
+        val initialTargetE: Double? = null,
+        val initialTargetZ: Double? = null,
+        val initialTargetLabel: String? = null
+    ) : Screen
     data class LineArcStakeout(val initialLineId: Long? = null) : Screen
     data object SiteCalibration : Screen
     data class BaseCorsShift(val isCors: Boolean) : Screen

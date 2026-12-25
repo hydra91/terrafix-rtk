@@ -6,6 +6,7 @@ import id.terrafix.rtk.core.geodesy.GridCoord
 import id.terrafix.rtk.core.geodesy.ProjectionType
 import id.terrafix.rtk.core.io.DxfCodec
 import id.terrafix.rtk.data.local.LineArcEntity
+import id.terrafix.rtk.data.local.SurveyPointEntity
 import java.util.Locale
 import kotlin.math.*
 
@@ -53,10 +54,105 @@ data class ParentTileCrop(
     val srcSize: Int
 )
 
+enum class PointOrigin { MEASURED_GNSS, IMPORTED, MANUAL }
+
+data class ExtractedCornerPoint(
+    val idKey: String,
+    val name: String,
+    val parcelName: String,
+    val layerName: String,
+    val coord: GridCoord
+)
+
+data class ParcelSegment(
+    val index: Int,
+    val label: String,
+    val start: GridCoord,
+    val end: GridCoord,
+    val lengthMeters: Double
+)
+
 object MapViewportMath {
 
     private const val EARTH_CIRCUMFERENCE_M = 40075016.68557849
     private const val MAX_TILES_PER_VIEWPORT = 48
+
+    fun classifyPointOrigin(pt: SurveyPointEntity): PointOrigin = when {
+        pt.fixQuality.equals("IMPORT", ignoreCase = true) ||
+            pt.pointType.equals("IMPORT", ignoreCase = true) -> PointOrigin.IMPORTED
+        pt.isMeasuredGnss -> PointOrigin.MEASURED_GNSS
+        else -> PointOrigin.MANUAL
+    }
+
+    fun extractUniqueParcelCorners(
+        lines: List<ParsedLineGeometry>,
+        toleranceMeters: Double = 0.02,
+        maxPoints: Int = 2000
+    ): List<ExtractedCornerPoint> {
+        val tol = toleranceMeters.coerceAtLeast(0.001)
+        val tolSq = tol * tol
+        val buckets = HashMap<Long, MutableList<GridCoord>>()
+        val out = ArrayList<ExtractedCornerPoint>()
+
+        fun cellKey(gx: Long, gy: Long): Long = (gx shl 32) xor (gy and 0xFFFFFFFFL)
+
+        for (line in lines) {
+            for ((vIdx, v) in line.vertices.withIndex()) {
+                if (out.size >= maxPoints) return out
+                if (!v.north.isFinite() || !v.east.isFinite()) continue
+                val gx = floor(v.north / tol).toLong()
+                val gy = floor(v.east / tol).toLong()
+                var dup = false
+                outer@ for (dn in -1L..1L) {
+                    for (de in -1L..1L) {
+                        val list = buckets[cellKey(gx + dn, gy + de)] ?: continue
+                        for (existing in list) {
+                            val dN = existing.north - v.north
+                            val dE = existing.east - v.east
+                            if (dN * dN + dE * dE <= tolSq) {
+                                dup = true
+                                break@outer
+                            }
+                        }
+                    }
+                }
+                if (!dup) {
+                    buckets.getOrPut(cellKey(gx, gy)) { mutableListOf() }.add(v)
+                    out += ExtractedCornerPoint(
+                        idKey = "CORNER_${line.id}_$vIdx",
+                        name = "${line.name}_S${vIdx + 1}",
+                        parcelName = line.name,
+                        layerName = line.layerName,
+                        coord = v
+                    )
+                }
+            }
+        }
+        return out
+    }
+
+    fun parcelSegments(line: ParsedLineGeometry): List<ParcelSegment> {
+        val verts = line.vertices
+        if (verts.size < 2) return emptyList()
+        val out = mutableListOf<ParcelSegment>()
+        for (i in 0 until verts.lastIndex) {
+            val a = verts[i]
+            val b = verts[i + 1]
+            val len = hypot(b.north - a.north, b.east - a.east)
+            if (len > 0.005) {
+                out += ParcelSegment(out.size, "Sisi ${i + 1}-${i + 2}", a, b, len)
+            }
+        }
+        if (line.isClosed && verts.size >= 3) {
+            val a = verts.last()
+            val b = verts.first()
+            val len = hypot(b.north - a.north, b.east - a.east)
+            if (len > 0.005) {
+                out += ParcelSegment(out.size, "Sisi ${verts.size}-1", a, b, len)
+            }
+        }
+        return out
+    }
 
     fun parentTileCrop(z: Int, tx: Int, ty: Int, deltaZ: Int, tileSizePx: Int = 256): ParentTileCrop? {
         if (deltaZ <= 0 || z - deltaZ < 0) return null

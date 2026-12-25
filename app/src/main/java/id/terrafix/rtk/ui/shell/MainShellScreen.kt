@@ -356,7 +356,21 @@ fun MainShellScreen(container: AppContainer) {
             Screen.Projects -> ProjectsScreen(container, ::pop)
             Screen.CoordinateSystem -> CoordinateSystemScreen(container, ::pop)
             Screen.SinglePointLoc -> SinglePointLocScreen(container, ::pop)
-            Screen.Points -> PointsScreen(container, onBack = ::pop, onStakeout = { ptId -> push(Screen.PointStakeout(ptId)) })
+            Screen.Points -> PointsScreen(
+                container = container,
+                onBack = ::pop,
+                onStakeout = { ptId -> push(Screen.PointStakeout(initialPointId = ptId)) },
+                onStakeoutCoord = { coord, label ->
+                    push(
+                        Screen.PointStakeout(
+                            initialTargetN = coord.north,
+                            initialTargetE = coord.east,
+                            initialTargetZ = coord.elev,
+                            initialTargetLabel = label
+                        )
+                    )
+                }
+            )
             Screen.LinesArcs -> LinesArcsScreen(container, onBack = ::pop, onStakeout = { id -> push(Screen.LineArcStakeout(id)) })
             Screen.Images -> ImagesScreen(container, ::pop)
             Screen.Codes -> CodesScreen(container, ::pop)
@@ -366,7 +380,19 @@ fun MainShellScreen(container: AppContainer) {
             Screen.MapSurvey -> MapSurveyScreen(container, ::pop)
             Screen.PointSurvey -> PointSurveyScreen(container, ::pop)
             Screen.AreaSurvey -> AreaSurveyScreen(container, ::pop)
-            is Screen.PointStakeout -> PointStakeoutScreen(container, screen.initialPointId, ::pop)
+            is Screen.PointStakeout -> PointStakeoutScreen(
+                container = container,
+                initialPointId = screen.initialPointId,
+                initialCoord = if (screen.initialTargetN != null && screen.initialTargetE != null) {
+                    id.terrafix.rtk.core.geodesy.GridCoord(
+                        screen.initialTargetN,
+                        screen.initialTargetE,
+                        screen.initialTargetZ ?: 0.0
+                    )
+                } else null,
+                initialLabel = screen.initialTargetLabel,
+                onBack = ::pop
+            )
             is Screen.LineArcStakeout -> LineArcStakeoutScreen(container, screen.initialLineId, ::pop)
             Screen.SiteCalibration -> SiteCalibrationScreen(container, ::pop)
             is Screen.BaseCorsShift -> BaseCorsShiftScreen(container, screen.isCors, ::pop)

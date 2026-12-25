@@ -715,11 +715,11 @@ fun AppUpdateScreen(container: AppContainer, onBack: () -> Unit) {
         Text("Riwayat Versi Terbaru (TerraFix RTK)", fontWeight = FontWeight.Bold)
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("v1.0.19 — Pemisahan Titik Alat vs Titik Impor & Sudut Bidang DXF (semua bisa dicek koordinatnya & di-stakeout langsung), plus Stakeout Sisi Bidang DXF", style = MaterialTheme.typography.bodySmall)
                 Text("v1.0.18 — Zoom peta mulus 120fps (batched path + fallback tile), pilih & cek daftar koordinat titik proyek di Stakeout, pop-up auto-cek update saat buka aplikasi", style = MaterialTheme.typography.bodySmall)
                 Text("v1.0.17 — Fix freeze impor DXF (async batch DB), cache geometri + viewport culling, perbaikan cache tile HP layar tinggi & kontras tombol peta", style = MaterialTheme.typography.bodySmall)
                 Text("v1.0.16 — Pilihan CRS sebelum impor DXF/CSV/KML + auto-fokus & menu Lacak Peta", style = MaterialTheme.typography.bodySmall)
                 Text("v1.0.14 — Harga promo lisensi Pro permanen Rp 45.000 (Saweria Auto-Approve)", style = MaterialTheme.typography.bodySmall)
-                Text("v1.0.9 — Uji coba 2 hari + Saweria Auto-Approve, swipe bar kiri, changelog otomatis", style = MaterialTheme.typography.bodySmall)
             }
         }
     }

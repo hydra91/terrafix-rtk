@@ -71,7 +71,7 @@ fun DrawerContent(
             val licSub = when (licenseStatus) {
                 is LicenseStatus.ProActive -> "Pro Aktif Permanen (${licenseStatus.deviceId})"
                 is LicenseStatus.TrialActive -> "Uji Coba • Sisa ${LicenseManager.formatRemaining(licenseStatus.remainingMs)}"
-                is LicenseStatus.TrialExpired -> "Masa Uji Coba Habis — Aktivasi Rp 55.000"
+                is LicenseStatus.TrialExpired -> "Masa Uji Coba Habis — Aktivasi Rp 45.000"
             }
             DrawerItem(Icons.Default.Verified, "Lisensi TerraFix Pro", licSub) { onNavigate(Screen.LicensePaywall) }
             HorizontalDivider()

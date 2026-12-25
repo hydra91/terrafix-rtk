@@ -118,7 +118,7 @@ fun PaywallScreen(
             Text(
                 text = when (status) {
                     is LicenseStatus.ProActive -> "Lisensi permanen aktif untuk perangkat ini. Bebas dipakai offline di lapangan selamanya."
-                    else -> "Aktifkan TerraFix RTK Pro seharga Rp 55.000 (sekali bayar, permanen 1 perangkat) via Saweria dengan persetujuan otomatis."
+                    else -> "Aktifkan TerraFix RTK Pro seharga Rp 45.000 (sekali bayar, permanen 1 perangkat) via Saweria dengan persetujuan otomatis."
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -163,7 +163,7 @@ fun PaywallScreen(
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("Cara Aktivasi Otomatis (Auto-Approve):", fontWeight = FontWeight.Bold, fontSize = 14.sp)
                         Text("1. Tekan 'Salin ID Perangkat' di atas ($deviceId).", style = MaterialTheme.typography.bodySmall)
-                        Text("2. Tekan 'Bayar Rp 55.000 via Saweria' lalu TEMPEL ID Perangkat di kolom Pesan Saweria (nominal minimal Rp 55.000).", style = MaterialTheme.typography.bodySmall)
+                        Text("2. Tekan 'Bayar Rp 45.000 via Saweria' lalu TEMPEL ID Perangkat di kolom Pesan Saweria (nominal minimal Rp 45.000).", style = MaterialTheme.typography.bodySmall)
                         Text("3. Setelah bayar sukses, kembali ke sini dan tekan 'Cek Aktivasi Otomatis' — aplikasi langsung terbuka permanen!", style = MaterialTheme.typography.bodySmall)
                     }
                 }
@@ -173,14 +173,14 @@ fun PaywallScreen(
                         val cb = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         cb.setPrimaryClip(ClipData.newPlainText("TerraFix Device ID", deviceId))
                         ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(LicenseManager.SAWERIA_URL)))
-                        feedback = "ID $deviceId sudah otomatis disalin! Tempel di kolom Pesan Saweria saat bayar Rp 55.000."
+                        feedback = "ID $deviceId sudah otomatis disalin! Tempel di kolom Pesan Saweria saat bayar Rp 45.000."
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = TerraFixColors.AccentAmber),
                     modifier = Modifier.fillMaxWidth().height(52.dp)
                 ) {
                     Icon(Icons.Default.OpenInBrowser, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
-                    Text("Bayar Rp 55.000 via Saweria", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    Text("Bayar Rp 45.000 via Saweria", fontWeight = FontWeight.Bold, fontSize = 15.sp)
                 }
 
                 Button(
@@ -196,7 +196,7 @@ fun PaywallScreen(
                                     feedback = "Pembayaran terverifikasi! TerraFix RTK Pro aktif permanen."
                                     onUnlocked(newStatus)
                                 } else {
-                                    feedback = "Pembayaran belum terbaca untuk $deviceId. Pastikan nominal >= Rp 55.000 dan ID Perangkat tertulis di kolom Pesan Saweria."
+                                    feedback = "Pembayaran belum terbaca untuk $deviceId. Pastikan nominal >= Rp 45.000 dan ID Perangkat tertulis di kolom Pesan Saweria."
                                 }
                             }.onFailure {
                                 feedback = "Gagal cek server: ${it.message}"

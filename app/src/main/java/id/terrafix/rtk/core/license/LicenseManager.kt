@@ -23,7 +23,7 @@ sealed class LicenseStatus {
 
 object LicenseManager {
     const val TRIAL_DURATION_MS: Long = 48L * 60L * 60L * 1000L // 2 hari (48 jam)
-    const val PRICE_IDR: Int = 55_000
+    const val PRICE_IDR: Int = 45_000
     const val SAWERIA_URL: String = "https://saweria.co/hydra91"
     const val LICENSE_SERVER: String = "https://terrafix-license.chronopoly-aeon.workers.dev"
 

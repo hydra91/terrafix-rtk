@@ -593,7 +593,8 @@ fun AppUpdateScreen(container: AppContainer, onBack: () -> Unit) {
         Text("Riwayat Versi Terbaru (TerraFix RTK)", fontWeight = FontWeight.Bold)
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("v1.0.9 — Uji coba 2 hari + Saweria Auto-Approve (Rp 55.000), swipe bar kiri, changelog otomatis", style = MaterialTheme.typography.bodySmall)
+                Text("v1.0.14 — Harga promo lisensi Pro permanen Rp 45.000 (Saweria Auto-Approve)", style = MaterialTheme.typography.bodySmall)
+                Text("v1.0.9 — Uji coba 2 hari + Saweria Auto-Approve, swipe bar kiri, changelog otomatis", style = MaterialTheme.typography.bodySmall)
                 Text("v1.0.8 — Swipe kiri-kanan antar tab utama & tombol timbul 3D", style = MaterialTheme.typography.bodySmall)
                 Text("v1.0.7 — Polesan UI/UX Pro Max (48dp touch, haptics, HUD peta)", style = MaterialTheme.typography.bodySmall)
                 Text("v1.0.6 — Menu Profil Kerja Base & Rover lengkap (NTRIP / Radio UHF)", style = MaterialTheme.typography.bodySmall)

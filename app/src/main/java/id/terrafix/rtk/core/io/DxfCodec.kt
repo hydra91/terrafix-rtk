@@ -70,12 +70,23 @@ object DxfCodec {
 
         var i = 0
         var inEntities = false
+        var activePolyLayer: String? = null
+        var activePolyClosed = false
+        var activePolyVerts: MutableList<GridCoord>? = null
+
         while (i + 1 < raw.size) {
             val code = raw[i].toIntOrNull()
             val value = raw[i + 1]
             i += 2
             if (code == 2 && value == "ENTITIES") { inEntities = true; continue }
-            if (code == 0 && value == "ENDSEC" && inEntities) { inEntities = false; continue }
+            if (code == 0 && value == "ENDSEC" && inEntities) {
+                activePolyVerts?.takeIf { it.isNotEmpty() }?.let {
+                    polylines += DxfPolyline(it, activePolyClosed, activePolyLayer ?: "0")
+                }
+                activePolyVerts = null
+                inEntities = false
+                continue
+            }
             if (!inEntities || code != 0) continue
 
             val entityType = value
@@ -96,6 +107,23 @@ object DxfCodec {
                 "CIRCLE" -> circles += DxfCircle(GridCoord(d(20), d(10), d(30)), d(40), layer)
                 "ARC" -> arcs += DxfArc(GridCoord(d(20), d(10), d(30)), d(40), d(50), d(51), layer)
                 "TEXT" -> texts += DxfText(GridCoord(d(20), d(10), d(30)), pairs.firstOrNull { it.first == 1 }?.second.orEmpty(), layer)
+                "POLYLINE" -> {
+                    activePolyVerts?.takeIf { it.isNotEmpty() }?.let {
+                        polylines += DxfPolyline(it, activePolyClosed, activePolyLayer ?: "0")
+                    }
+                    activePolyLayer = layer
+                    activePolyClosed = ((pairs.firstOrNull { it.first == 70 }?.second?.toIntOrNull() ?: 0) and 1) == 1
+                    activePolyVerts = mutableListOf()
+                }
+                "VERTEX" -> {
+                    activePolyVerts?.add(GridCoord(d(20), d(10), d(30)))
+                }
+                "SEQEND" -> {
+                    activePolyVerts?.takeIf { it.isNotEmpty() }?.let {
+                        polylines += DxfPolyline(it, activePolyClosed, activePolyLayer ?: "0")
+                    }
+                    activePolyVerts = null
+                }
                 "LWPOLYLINE" -> {
                     val closed = ((pairs.firstOrNull { it.first == 70 }?.second?.toIntOrNull() ?: 0) and 1) == 1
                     val verts = mutableListOf<GridCoord>()

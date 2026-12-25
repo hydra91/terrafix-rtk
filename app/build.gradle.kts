@@ -13,8 +13,8 @@ android {
         applicationId = "id.terrafix.rtk"
         minSdk = 26
         targetSdk = 35
-        versionCode = 17
-        versionName = "1.0.16"
+        versionCode = 18
+        versionName = "1.0.17"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         val licenseSecret = (System.getenv("TERRAFIX_LICENSE_SECRET") ?: "DEV-LOCAL-ONLY").replace("\"", "\\\"")
         buildConfigField("String", "LICENSE_SECRET", "\"$licenseSecret\"")

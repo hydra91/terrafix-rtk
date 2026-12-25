@@ -133,6 +133,7 @@ class ProjectRepository(private val db: TerraFixDatabase) {
     suspend fun savePoints(points: List<SurveyPointEntity>) = db.surveyPointDao().insertAll(points)
     suspend fun deletePoint(point: SurveyPointEntity) = db.surveyPointDao().delete(point)
     suspend fun saveLine(line: LineArcEntity): Long = db.lineArcDao().insert(line)
+    suspend fun saveLines(lines: List<LineArcEntity>) = db.lineArcDao().insertAll(lines)
     suspend fun deleteLine(line: LineArcEntity) = db.lineArcDao().delete(line)
     suspend fun saveCode(code: FeatureCodeEntity): Long = db.featureCodeDao().insert(code)
     suspend fun deleteCode(code: FeatureCodeEntity) = db.featureCodeDao().delete(code)

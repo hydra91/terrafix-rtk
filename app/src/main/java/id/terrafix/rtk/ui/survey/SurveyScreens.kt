@@ -6,9 +6,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AddLocationAlt
@@ -150,6 +151,14 @@ fun MapSurveyScreen(container: AppContainer, onBack: () -> Unit) {
     val liveGrid = remember(fix, s.poleHeightMeters, s.apcOffsetMeters, s.receiverReducedHeight) {
         if (fix.connected) container.computeLiveGrid(fix) else null
     }
+    val parsedLines = remember(lines) { MapViewportMath.parseLines(lines) }
+    val diagnosticCenter = trackedTarget ?: liveGrid ?: parsedLines.firstOrNull()?.center
+    val crsWarning = remember(diagnosticCenter, crs) {
+        diagnosticCenter?.let { MapViewportMath.diagnoseCrsMismatch(it, crs) }
+    }
+    val trackedWgs = remember(trackedTarget, crs) {
+        trackedTarget?.let { runCatching { GeodesyEngine.gridToWgs84(it, crs) }.getOrNull() }
+    }
 
     LaunchedEffect(Unit) {
         container.volumeKeyMeasure.collect {
@@ -252,6 +261,12 @@ fun MapSurveyScreen(container: AppContainer, onBack: () -> Unit) {
                                 Text("Lacak: $trackedLabel", color = Color(0xFF67E8F9), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                 if (distInfo.isNotEmpty()) {
                                     Text("Jarak dari alat: $distInfo", color = Color.White, fontSize = 11.sp)
+                                } else if (trackedWgs != null) {
+                                    Text(
+                                        String.format(Locale.US, "WGS84: %.5f°, %.5f°", trackedWgs.latDeg, trackedWgs.lonDeg),
+                                        color = Color.White.copy(alpha = 0.9f),
+                                        fontSize = 10.sp
+                                    )
                                 }
                             }
                             IconButton(
@@ -263,25 +278,58 @@ fun MapSurveyScreen(container: AppContainer, onBack: () -> Unit) {
                         }
                     }
                 }
+                if (crsWarning != null) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = Color(0xF078350F),
+                        border = BorderStroke(1.dp, Color(0xFFF59E0B))
+                    ) {
+                        Text(
+                            "⚠ $crsWarning",
+                            color = Color(0xFFFEF3C7),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+                val chipBg = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
+                val chipFg = MaterialTheme.colorScheme.onSurface
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     AssistChip(
                         onClick = { showTrackerSheet = true },
-                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                        label = { Text("Lacak Bidang/Titik", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(16.dp), tint = visuals.accentPrimary) },
+                        label = { Text("Lacak Bidang/Titik", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
+                        colors = AssistChipDefaults.assistChipColors(
+                            containerColor = chipBg,
+                            labelColor = chipFg
+                        )
                     )
                     FilterChip(
                         selected = !s.requireFixedOnly,
                         onClick = { scope.launch { container.settingsRepo.update { it.copy(requireFixedOnly = !it.requireFixedOnly) } } },
-                        label = { Text(if (s.requireFixedOnly) "Mode: Wajib FIXED" else "Mode: Boleh FLOAT/SINGLE", fontSize = 11.sp) }
+                        label = { Text(if (s.requireFixedOnly) "Mode: Wajib FIXED" else "Mode: Boleh FLOAT/SINGLE", fontSize = 11.sp) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = chipBg,
+                            labelColor = chipFg,
+                            selectedContainerColor = TerraFixColors.FloatAmber,
+                            selectedLabelColor = Color.Black
+                        )
                     )
                     BasemapLayer.entries.forEach { layer ->
                         FilterChip(
                             selected = basemap == layer,
                             onClick = { basemap = layer },
-                            label = { Text(layer.label, fontSize = 11.sp) }
+                            label = { Text(layer.label, fontSize = 11.sp) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = chipBg,
+                                labelColor = chipFg,
+                                selectedContainerColor = visuals.accentPrimary,
+                                selectedLabelColor = Color.White
+                            )
                         )
                     }
                 }
@@ -322,7 +370,7 @@ fun MapSurveyScreen(container: AppContainer, onBack: () -> Unit) {
                                     dxf?.points?.forEach { add(GridCoord(it.north, it.east, it.elev)) }
                                     dxf?.lines?.forEach { add(it.start); add(it.end) }
                                     dxf?.polylines?.forEach { addAll(it.vertices) }
-                                    if (isEmpty()) lines.forEach { addAll(DxfCodec.parseVertices(it.verticesSerialized)) }
+                                    if (isEmpty()) parsedLines.forEach { addAll(it.vertices) }
                                 }
                                 fitCoordsRequest(dxfCoords, "Bidang Impor")?.let { req ->
                                     container.mapFocusRequest.value = req
@@ -337,7 +385,7 @@ fun MapSurveyScreen(container: AppContainer, onBack: () -> Unit) {
                             onClick = {
                                 val all = buildList {
                                     points.forEach { add(GridCoord(it.north, it.east, it.elev)) }
-                                    lines.forEach { addAll(DxfCodec.parseVertices(it.verticesSerialized)) }
+                                    parsedLines.forEach { addAll(it.vertices) }
                                     dxf?.polylines?.forEach { addAll(it.vertices) }
                                 }
                                 fitCoordsRequest(all, "Semua Data (${points.size} titik, ${lines.size} bidang)")?.let { req ->
@@ -358,39 +406,51 @@ fun MapSurveyScreen(container: AppContainer, onBack: () -> Unit) {
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    Column(Modifier.heightIn(max = 310.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        val matchLines = lines.filter { trackerSearch.isBlank() || it.name.contains(trackerSearch, true) || it.layerName.contains(trackerSearch, true) }
+                    val matchLines = remember(parsedLines, trackerSearch) {
+                        parsedLines.filter { trackerSearch.isBlank() || it.name.contains(trackerSearch, true) || it.layerName.contains(trackerSearch, true) }
+                    }
+                    val matchPts = remember(points, trackerSearch) {
+                        points.filter { trackerSearch.isBlank() || it.name.contains(trackerSearch, true) || it.code.contains(trackerSearch, true) }.take(60)
+                    }
+                    LazyColumn(
+                        modifier = Modifier.heightIn(max = 310.dp).fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         if (matchLines.isNotEmpty()) {
-                            Text("Bidang & Garis (${matchLines.size})", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
-                            matchLines.forEach { l ->
-                                val verts = remember(l.verticesSerialized) { DxfCodec.parseVertices(l.verticesSerialized) }
-                                val fit = remember(verts) { fitCoordsRequest(verts, l.name) }
-                                if (fit != null) {
-                                    val dist = formatDistAndDir(liveGrid, fit.center)
-                                    Card(
-                                        modifier = Modifier.fillMaxWidth().clickable {
-                                            container.mapFocusRequest.value = fit.copy(seq = System.currentTimeMillis())
-                                            trackedTarget = fit.center; trackedLabel = l.name
-                                            showTrackerSheet = false
-                                        }
-                                    ) {
-                                        Column(Modifier.padding(10.dp)) {
-                                            Text("📐 ${l.name} (${verts.size} simpul)", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                                            Text(
-                                                "Layer: ${l.layerName}" + if (dist.isNotEmpty()) " • $dist" else "",
-                                                fontSize = 11.sp,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
+                            item {
+                                Text("Bidang & Garis (${matchLines.size})", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+                            }
+                            items(matchLines, key = { "L_${it.id}_${it.name}" }) { pl ->
+                                val dist = formatDistAndDir(liveGrid, pl.center)
+                                Card(
+                                    modifier = Modifier.fillMaxWidth().clickable {
+                                        container.mapFocusRequest.value = MapFocusRequest(
+                                            center = pl.center,
+                                            spanMeters = pl.spanMeters * 1.25,
+                                            label = pl.name,
+                                            seq = System.currentTimeMillis()
+                                        )
+                                        trackedTarget = pl.center; trackedLabel = pl.name
+                                        showTrackerSheet = false
+                                    }
+                                ) {
+                                    Column(Modifier.padding(10.dp)) {
+                                        Text("📐 ${pl.name} (${pl.vertices.size} simpul)", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                        Text(
+                                            "Layer: ${pl.layerName}" + if (dist.isNotEmpty()) " • $dist" else "",
+                                            fontSize = 11.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
                                     }
                                 }
                             }
                         }
 
-                        val matchPts = points.filter { trackerSearch.isBlank() || it.name.contains(trackerSearch, true) || it.code.contains(trackerSearch, true) }
                         if (matchPts.isNotEmpty()) {
-                            Text("Titik Lapangan & Impor (${matchPts.size})", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
-                            matchPts.take(40).forEach { p ->
+                            item {
+                                Text("Titik Lapangan & Impor (${matchPts.size})", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+                            }
+                            items(matchPts, key = { "P_${it.id}_${it.name}" }) { p ->
                                 val g = GridCoord(p.north, p.east, p.elev)
                                 val dist = formatDistAndDir(liveGrid, g)
                                 Card(
@@ -413,7 +473,7 @@ fun MapSurveyScreen(container: AppContainer, onBack: () -> Unit) {
                         }
 
                         if (matchLines.isEmpty() && matchPts.isEmpty()) {
-                            Text("Belum ada bidang atau titik yang cocok.", style = MaterialTheme.typography.bodySmall)
+                            item { Text("Belum ada bidang atau titik yang cocok.", style = MaterialTheme.typography.bodySmall) }
                         }
                     }
                 }

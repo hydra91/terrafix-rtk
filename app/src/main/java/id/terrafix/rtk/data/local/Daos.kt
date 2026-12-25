@@ -62,6 +62,9 @@ interface LineArcDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(item: LineArcEntity): Long
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(items: List<LineArcEntity>)
+
     @Delete
     suspend fun delete(item: LineArcEntity)
 }

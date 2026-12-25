@@ -27,7 +27,9 @@ import id.terrafix.rtk.core.geodesy.*
 import id.terrafix.rtk.core.io.*
 import id.terrafix.rtk.data.local.*
 import id.terrafix.rtk.ui.shell.SubScreenScaffold
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.max
 
@@ -177,138 +179,148 @@ fun ImportExportScreen(
     var showCrsPicker by remember { mutableStateOf(false) }
     var crsQuery by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("") }
+    var isImporting by remember { mutableStateOf(false) }
 
     val allPresets = remember { CrsPresets.allIndonesianPresets() }
 
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null || proj == null) return@rememberLauncherForActivityResult
+        val activeProj = proj
+        if (uri == null || activeProj == null || isImporting) return@rememberLauncherForActivityResult
         scope.launch {
-            runCatching {
-                val rawBytes = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("File kosong")
-                // Detect binary AutoCAD DWG header (AC10xx)
-                val header = String(rawBytes.take(6).toByteArray(), Charsets.ISO_8859_1)
-                if (header.startsWith("AC10")) {
-                    error("File ini berformat DWG biner ($header). Simpan dulu sebagai AutoCAD .DXF (R12/2000/2018) di AutoCAD/QGIS lalu impor kembali.")
-                }
-                val text = rawBytes.toString(Charsets.UTF_8)
-
-                // If user picked a different CRS for the imported file and wants project to adopt it
-                val targetCrs = if (importCrs.id != crs.id && applyImportCrsToProject) {
-                    container.projectRepo.updateProjectCrsAndRecompute(proj!!.id, importCrs)
-                    importCrs
-                } else {
-                    crs
-                }
-
-                var focusReq: MapFocusRequest? = null
-                val msg = when (format) {
-                    "CSV" -> {
-                        val pts = CsvCodec.importPoints(text, CsvFormatConfig(delimiter = csvDelim.firstOrNull() ?: ','))
-                        val entities = pts.map {
-                            val g = reprojectPoint(GridCoord(it.north, it.east, it.elev), importCrs, targetCrs)
-                            SurveyPointEntity(
-                                projectId = proj!!.id, name = it.name, pointType = "INPUT", isMeasuredGnss = false,
-                                north = g.north, east = g.east, elev = g.elev, code = it.code, fixQuality = "IMPORT"
-                            )
-                        }
-                        container.projectRepo.savePoints(entities)
-                        focusReq = computeBoundsFocus(entities.map { GridCoord(it.north, it.east, it.elev) }, "Impor CSV (${entities.size} titik)")
-                        "Berhasil impor ${entities.size} titik CSV (${importCrs.id})."
+            isImporting = true
+            status = "Membaca & memproses file $format..."
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val rawBytes = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("File kosong")
+                    val header = String(rawBytes.take(6).toByteArray(), Charsets.ISO_8859_1)
+                    if (header.startsWith("AC10")) {
+                        error("File ini berformat DWG biner ($header). Simpan dulu sebagai AutoCAD .DXF (R12/2000/2018) di AutoCAD/QGIS lalu impor kembali.")
                     }
-                    "DXF" -> {
-                        val rawDoc = DxfCodec.parse(text)
-                        val repPoints = rawDoc.points.map { p ->
-                            val g = reprojectPoint(GridCoord(p.north, p.east, p.elev), importCrs, targetCrs)
-                            p.copy(north = g.north, east = g.east, elev = g.elev)
-                        }
-                        val repLines = rawDoc.lines.map { l ->
-                            l.copy(
-                                start = reprojectPoint(l.start, importCrs, targetCrs),
-                                end = reprojectPoint(l.end, importCrs, targetCrs)
-                            )
-                        }
-                        val repPolys = rawDoc.polylines.map { pl ->
-                            pl.copy(vertices = pl.vertices.map { v -> reprojectPoint(v, importCrs, targetCrs) })
-                        }
-                        val finalDoc = rawDoc.copy(points = repPoints, lines = repLines, polylines = repPolys)
-                        container.activeDxfOverlay.value = finalDoc
+                    val text = rawBytes.toString(Charsets.UTF_8)
 
-                        // Persist DXF polylines & lines into Project Lines so they persist & appear in Lacak Peta
-                        repPolys.forEachIndexed { idx, pl ->
-                            if (pl.vertices.size >= 2) {
-                                container.projectRepo.saveLine(
-                                    LineArcEntity(
-                                        projectId = proj!!.id,
-                                        name = "DXF_${pl.layer.ifBlank { "BIDANG" }}_${idx + 1}",
-                                        layerName = pl.layer.ifBlank { "DXF" },
-                                        isClosedPolygon = pl.closed,
-                                        verticesSerialized = DxfCodec.serializeVertices(pl.vertices)
-                                    )
-                                )
-                            }
-                        }
-                        if (repPolys.isEmpty() && repLines.isNotEmpty()) {
-                            repLines.take(50).forEachIndexed { idx, l ->
-                                container.projectRepo.saveLine(
-                                    LineArcEntity(
-                                        projectId = proj!!.id,
-                                        name = "DXF_LINE_${idx + 1}",
-                                        layerName = l.layer.ifBlank { "DXF" },
-                                        verticesSerialized = DxfCodec.serializeVertices(listOf(l.start, l.end))
-                                    )
-                                )
-                            }
-                        }
-                        if (repPoints.isNotEmpty()) {
-                            container.projectRepo.savePoints(repPoints.take(300).mapIndexed { idx, p ->
+                    val targetCrs = if (importCrs.id != crs.id && applyImportCrsToProject) {
+                        container.projectRepo.updateProjectCrsAndRecompute(activeProj.id, importCrs)
+                        container.activeCrs.value = importCrs
+                        importCrs
+                    } else {
+                        crs
+                    }
+
+                    var focusReq: MapFocusRequest? = null
+                    val msg = when (format) {
+                        "CSV" -> {
+                            val pts = CsvCodec.importPoints(text, CsvFormatConfig(delimiter = csvDelim.firstOrNull() ?: ','))
+                            val entities = pts.map {
+                                val g = reprojectPoint(GridCoord(it.north, it.east, it.elev), importCrs, targetCrs)
                                 SurveyPointEntity(
-                                    projectId = proj!!.id, name = "DXF_PT${idx + 1}", pointType = "INPUT", isMeasuredGnss = false,
-                                    north = p.north, east = p.east, elev = p.elev, code = "DXF", layerName = p.layer, fixQuality = "IMPORT"
+                                    projectId = activeProj.id, name = it.name, pointType = "INPUT", isMeasuredGnss = false,
+                                    north = g.north, east = g.east, elev = g.elev, code = it.code, fixQuality = "IMPORT"
                                 )
-                            })
+                            }
+                            if (entities.isNotEmpty()) container.projectRepo.savePoints(entities)
+                            focusReq = computeBoundsFocus(entities.map { GridCoord(it.north, it.east, it.elev) }, "Impor CSV (${entities.size} titik)")
+                            "Berhasil impor ${entities.size} titik CSV (${targetCrs.id})."
                         }
-
-                        val allCoords = buildList {
-                            repPoints.forEach { add(GridCoord(it.north, it.east, it.elev)) }
-                            repLines.forEach { add(it.start); add(it.end) }
-                            repPolys.forEach { addAll(it.vertices) }
-                        }
-                        focusReq = computeBoundsFocus(allCoords, "Bidang DXF (${repPolys.size} bidang, ${repLines.size} garis)")
-                        "DXF berhasil dimuat (${repPolys.size} bidang, ${repLines.size} garis, ${repPoints.size} titik • ${targetCrs.id})."
-                    }
-                    "KML", "GEOJSON" -> {
-                        val pts = if (format == "KML") KmlGeoJsonCodec.parseKml(text) else KmlGeoJsonCodec.parseGeoJson(text)
-                        val entities = pts.map {
-                            val g = GeodesyEngine.wgs84ToGrid(GeodeticCoord(it.latDeg, it.lonDeg, it.ellipH), targetCrs)
-                            SurveyPointEntity(
-                                projectId = proj!!.id, name = it.name, pointType = "INPUT", isMeasuredGnss = true,
-                                rawLat = it.latDeg, rawLon = it.lonDeg, rawEllipH = it.ellipH,
-                                north = g.north, east = g.east, elev = g.elev, fixQuality = "IMPORT"
-                            )
-                        }
-                        container.projectRepo.savePoints(entities)
-                        if (entities.size >= 3) {
-                            container.projectRepo.saveLine(
-                                LineArcEntity(
-                                    projectId = proj!!.id,
-                                    name = "${format}_BIDANG",
-                                    layerName = format,
-                                    isClosedPolygon = true,
-                                    verticesSerialized = DxfCodec.serializeVertices(entities.map { GridCoord(it.north, it.east, it.elev) })
+                        "DXF" -> {
+                            val rawDoc = DxfCodec.parse(text)
+                            val repPoints = rawDoc.points.map { p ->
+                                val g = reprojectPoint(GridCoord(p.north, p.east, p.elev), importCrs, targetCrs)
+                                p.copy(north = g.north, east = g.east, elev = g.elev)
+                            }
+                            val repLines = rawDoc.lines.map { l ->
+                                l.copy(
+                                    start = reprojectPoint(l.start, importCrs, targetCrs),
+                                    end = reprojectPoint(l.end, importCrs, targetCrs)
                                 )
-                            )
-                        }
-                        focusReq = computeBoundsFocus(entities.map { GridCoord(it.north, it.east, it.elev) }, "Bidang $format (${entities.size} titik)")
-                        "Berhasil impor ${entities.size} titik $format (${targetCrs.id})."
-                    }
-                    else -> ""
-                }
+                            }
+                            val repPolys = rawDoc.polylines.map { pl ->
+                                pl.copy(vertices = pl.vertices.map { v -> reprojectPoint(v, importCrs, targetCrs) })
+                            }
+                            val finalDoc = rawDoc.copy(points = repPoints, lines = repLines, polylines = repPolys)
+                            container.activeDxfOverlay.value = finalDoc
 
-                if (focusReq != null) {
-                    container.mapFocusRequest.value = focusReq
+                            // Single batch Room transaction instead of N per-polyline inserts
+                            val lineBatch = buildList {
+                                repPolys.forEachIndexed { idx, pl ->
+                                    if (pl.vertices.size >= 2) {
+                                        add(
+                                            LineArcEntity(
+                                                projectId = activeProj.id,
+                                                name = "DXF_${pl.layer.ifBlank { "BIDANG" }}_${idx + 1}",
+                                                layerName = pl.layer.ifBlank { "DXF" },
+                                                isClosedPolygon = pl.closed,
+                                                verticesSerialized = DxfCodec.serializeVertices(pl.vertices)
+                                            )
+                                        )
+                                    }
+                                }
+                                if (isEmpty() && repLines.isNotEmpty()) {
+                                    repLines.take(200).forEachIndexed { idx, l ->
+                                        add(
+                                            LineArcEntity(
+                                                projectId = activeProj.id,
+                                                name = "DXF_LINE_${idx + 1}",
+                                                layerName = l.layer.ifBlank { "DXF" },
+                                                verticesSerialized = DxfCodec.serializeVertices(listOf(l.start, l.end))
+                                            )
+                                        )
+                                    }
+                                }
+                            }
+                            if (lineBatch.isNotEmpty()) container.projectRepo.saveLines(lineBatch)
+                            if (repPoints.isNotEmpty()) {
+                                container.projectRepo.savePoints(repPoints.take(500).mapIndexed { idx, p ->
+                                    SurveyPointEntity(
+                                        projectId = activeProj.id, name = "DXF_PT${idx + 1}", pointType = "INPUT", isMeasuredGnss = false,
+                                        north = p.north, east = p.east, elev = p.elev, code = "DXF", layerName = p.layer, fixQuality = "IMPORT"
+                                    )
+                                })
+                            }
+
+                            val allCoords = buildList {
+                                repPoints.forEach { add(GridCoord(it.north, it.east, it.elev)) }
+                                repLines.forEach { add(it.start); add(it.end) }
+                                repPolys.forEach { addAll(it.vertices) }
+                            }
+                            focusReq = computeBoundsFocus(allCoords, "Bidang DXF (${repPolys.size} bidang, ${repLines.size} garis)")
+                            "DXF berhasil dimuat (${repPolys.size} bidang, ${repLines.size} garis, ${repPoints.size} titik • ${targetCrs.id})."
+                        }
+                        "KML", "GEOJSON" -> {
+                            val pts = if (format == "KML") KmlGeoJsonCodec.parseKml(text) else KmlGeoJsonCodec.parseGeoJson(text)
+                            val entities = pts.map {
+                                val g = GeodesyEngine.wgs84ToGrid(GeodeticCoord(it.latDeg, it.lonDeg, it.ellipH), targetCrs)
+                                SurveyPointEntity(
+                                    projectId = activeProj.id, name = it.name, pointType = "INPUT", isMeasuredGnss = true,
+                                    rawLat = it.latDeg, rawLon = it.lonDeg, rawEllipH = it.ellipH,
+                                    north = g.north, east = g.east, elev = g.elev, fixQuality = "IMPORT"
+                                )
+                            }
+                            if (entities.isNotEmpty()) container.projectRepo.savePoints(entities)
+                            if (entities.size >= 3) {
+                                container.projectRepo.saveLine(
+                                    LineArcEntity(
+                                        projectId = activeProj.id,
+                                        name = "${format}_BIDANG",
+                                        layerName = format,
+                                        isClosedPolygon = true,
+                                        verticesSerialized = DxfCodec.serializeVertices(entities.map { GridCoord(it.north, it.east, it.elev) })
+                                    )
+                                )
+                            }
+                            focusReq = computeBoundsFocus(entities.map { GridCoord(it.north, it.east, it.elev) }, "Bidang $format (${entities.size} titik)")
+                            "Berhasil impor ${entities.size} titik $format (${targetCrs.id})."
+                        }
+                        else -> ""
+                    }
+
+                    if (focusReq != null) {
+                        container.mapFocusRequest.value = focusReq
+                    }
+                    msg to (focusReq != null)
                 }
-                msg to (focusReq != null)
-            }.onSuccess { (msg, hasFocus) ->
+            }
+            isImporting = false
+            result.onSuccess { (msg, hasFocus) ->
                 status = msg
                 if (hasFocus && autoJumpToMap) {
                     onOpenMap()
@@ -318,21 +330,27 @@ fun ImportExportScreen(
     }
 
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
-        if (uri == null || proj == null) return@rememberLauncherForActivityResult
+        val activeProj = proj
+        if (uri == null || activeProj == null || isImporting) return@rememberLauncherForActivityResult
         scope.launch {
-            runCatching {
-                val pts = container.db.surveyPointDao().getByProjectOnce(proj!!.id)
-                val lines = container.db.lineArcDao().getByProjectOnce(proj!!.id)
-                val content = when (format) {
-                    "CSV" -> CsvCodec.exportPoints(pts, CsvFormatConfig(delimiter = csvDelim.firstOrNull() ?: ','))
-                    "DXF" -> DxfCodec.export(pts, lines)
-                    "KML" -> KmlGeoJsonCodec.exportKml(proj!!.name, pts, lines)
-                    "GEOJSON" -> KmlGeoJsonCodec.exportGeoJson(pts, lines)
-                    else -> ""
+            isImporting = true
+            val res = withContext(Dispatchers.IO) {
+                runCatching {
+                    val pts = container.db.surveyPointDao().getByProjectOnce(activeProj.id)
+                    val lines = container.db.lineArcDao().getByProjectOnce(activeProj.id)
+                    val content = when (format) {
+                        "CSV" -> CsvCodec.exportPoints(pts, CsvFormatConfig(delimiter = csvDelim.firstOrNull() ?: ','))
+                        "DXF" -> DxfCodec.export(pts, lines)
+                        "KML" -> KmlGeoJsonCodec.exportKml(activeProj.name, pts, lines)
+                        "GEOJSON" -> KmlGeoJsonCodec.exportGeoJson(pts, lines)
+                        else -> ""
+                    }
+                    ctx.contentResolver.openOutputStream(uri)?.use { it.write(content.toByteArray()) }
+                    "Ekspor $format berhasil (${pts.size} titik, ${lines.size} garis/bidang)."
                 }
-                ctx.contentResolver.openOutputStream(uri)?.use { it.write(content.toByteArray()) }
-                "Ekspor $format berhasil (${pts.size} titik, ${lines.size} garis/bidang)."
-            }.onSuccess { status = it }.onFailure { status = "Gagal ekspor: ${it.message}" }
+            }
+            isImporting = false
+            res.onSuccess { status = it }.onFailure { status = "Gagal ekspor: ${it.message}" }
         }
     }
 
@@ -400,6 +418,7 @@ fun ImportExportScreen(
         }
 
         Button(
+            enabled = !isImporting,
             onClick = {
                 if (isExport) {
                     val ext = format.lowercase()
@@ -409,7 +428,15 @@ fun ImportExportScreen(
                 }
             },
             modifier = Modifier.fillMaxWidth().height(50.dp)
-        ) { Text(if (isExport) "Simpan File $format" else "Pilih File $format & Impor", fontWeight = FontWeight.Bold) }
+        ) {
+            if (isImporting) {
+                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+                Spacer(Modifier.width(10.dp))
+                Text(if (isExport) "Menyimpan..." else "Memproses Impor...", fontWeight = FontWeight.Bold)
+            } else {
+                Text(if (isExport) "Simpan File $format" else "Pilih File $format & Impor", fontWeight = FontWeight.Bold)
+            }
+        }
 
         if (status.isNotEmpty()) {
             Text(status, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Medium)

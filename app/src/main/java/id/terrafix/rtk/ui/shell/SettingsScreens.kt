@@ -1,22 +1,34 @@
 package id.terrafix.rtk.ui.shell
 
 import android.content.Intent
+import android.net.Uri
+import android.widget.VideoView
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import id.terrafix.rtk.AppContainer
+import id.terrafix.rtk.R
 import id.terrafix.rtk.core.gnss.VoiceMode
 import id.terrafix.rtk.core.gnss.VoicePack
 import id.terrafix.rtk.core.io.BackupManager
@@ -476,9 +488,119 @@ fun LocalizationPackagesScreen(container: AppContainer, onBack: () -> Unit) {
 
 @Composable
 fun FieldGuideScreen(onBack: () -> Unit) {
-    SubScreenScaffold("Panduan Lapangan Offline", onBack) {
+    var videoViewRef by remember { mutableStateOf<VideoView?>(null) }
+    var isPlaying by remember { mutableStateOf(false) }
+    var activeChapterIdx by remember { mutableStateOf(0) }
+
+    val chapters = remember {
+        listOf(
+            "1. Pengenalan" to 0,
+            "2. Proyek & TM-3°" to 14520,
+            "3. Hubungkan Alat" to 28060,
+            "4. CORS & Radio UHF" to 40540,
+            "5. Survei & Stakeout" to 54370,
+            "6. Tema & Aktivasi" to 68820
+        )
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            runCatching { videoViewRef?.stopPlayback() }
+        }
+    }
+
+    SubScreenScaffold("Panduan & Video Tutorial", onBack) {
+        Text("Video Tutorial Penggunaan (100% Offline • Suara Indonesia)", fontWeight = FontWeight.Bold)
+        Card(
+            shape = RoundedCornerShape(18.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(420.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xFF071320)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    AndroidView(
+                        factory = { c ->
+                            VideoView(c).apply {
+                                val uri = Uri.parse("android.resource://${c.packageName}/${R.raw.terrafix_tutorial}")
+                                setVideoURI(uri)
+                                setOnPreparedListener { mp ->
+                                    mp.isLooping = false
+                                    seekTo(100)
+                                }
+                                setOnCompletionListener { isPlaying = false }
+                                videoViewRef = this
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = {
+                            val vv = videoViewRef ?: return@Button
+                            if (vv.isPlaying) {
+                                vv.pause()
+                                isPlaying = false
+                            } else {
+                                vv.start()
+                                isPlaying = true
+                            }
+                        },
+                        modifier = Modifier.weight(1f).height(46.dp)
+                    ) {
+                        Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (isPlaying) "Jeda Video" else "Putar Video Tutorial", fontWeight = FontWeight.Bold)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val vv = videoViewRef ?: return@OutlinedButton
+                            activeChapterIdx = 0
+                            vv.seekTo(0)
+                            vv.start()
+                            isPlaying = true
+                        },
+                        modifier = Modifier.height(46.dp)
+                    ) {
+                        Icon(Icons.Default.Replay, contentDescription = "Ulang")
+                    }
+                }
+                Text("Lompat Cepat ke Bab:", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    chapters.forEachIndexed { idx, (title, startMs) ->
+                        FilterChip(
+                            selected = activeChapterIdx == idx,
+                            onClick = {
+                                activeChapterIdx = idx
+                                videoViewRef?.let { vv ->
+                                    vv.seekTo(startMs)
+                                    vv.start()
+                                    isPlaying = true
+                                }
+                            },
+                            label = { Text(title) }
+                        )
+                    }
+                }
+            }
+        }
+
+        HorizontalDivider()
+        Text("Panduan Ringkas Lapangan (Teks Offline)", fontWeight = FontWeight.Bold)
         Text("1. Koneksi CHCNAV (i50 / i73 / i83 / i90 / i93)", fontWeight = FontWeight.Bold)
-        Text("• Pasangkan Bluetooth HP dengan receiver CHCNAV lalu pilih di menu Hubungkan Alat.\n• Pilih driver CHCNAV i50+. Jika tidak ada data NMEA setelah dipakai LandStar 8, buka Terminal Raw lalu tekan 'Bangunkan NMEA'.\n• Untuk setting Radio UHF internal / Base / Statik / Hotspot HP, hubungkan Wi-Fi HP ke hotspot CHCNAV lalu buka menu Driver & WebUI -> http://192.168.1.1.")
+        Text("• Pasangkan Bluetooth HP dengan receiver CHCNAV lalu pilih di menu Hubungkan Alat (jalur BT SPP).\n• Pilih driver CHCNAV i50+. Jika tidak ada data NMEA setelah dipakai LandStar 8, buka Terminal Raw lalu tekan 'Bangunkan NMEA'.\n• Untuk setting Radio UHF internal / Base / Statik / Hotspot HP, hubungkan Wi-Fi HP ke hotspot CHCNAV lalu buka menu Driver & WebUI -> http://192.168.1.1.")
         HorizontalDivider()
         Text("2. Koneksi SOUTH (Galaxy G1/G3/G7/Inno7)", fontWeight = FontWeight.Bold)
         Text("• Pilih driver SOUTH (#SIC Protocol). Menu GNSS Rover (UHF/NTRIP), GNSS Base, dan Rekam Statik langsung mengirim perintah #SIC ke alat.\n• WebUI Wi-Fi SOUTH tersedia di http://192.168.10.1.")

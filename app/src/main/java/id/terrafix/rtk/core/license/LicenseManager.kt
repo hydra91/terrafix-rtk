@@ -32,6 +32,7 @@ object LicenseManager {
     private const val KEY_LAST_SEEN = "last_seen_ms"
     private const val KEY_LICENSE_TOKEN = "license_token"
     private const val KEY_ACTIVATED_BY = "activated_by"
+    private const val KEY_FORCED_LOCKED = "forced_locked"
     private const val LICENSE_SECRET = "TFX-HYDRA91-2026-RTK-PRO-KEY"
 
     @SuppressLint("HardwareIds")
@@ -105,6 +106,9 @@ object LicenseManager {
         }
         val token = prefs.getString(KEY_LICENSE_TOKEN, null)
         val by = prefs.getString(KEY_ACTIVATED_BY, "Saweria") ?: "Saweria"
+        if (prefs.getBoolean(KEY_FORCED_LOCKED, false)) {
+            return LicenseStatus.TrialExpired(deviceId)
+        }
         return evaluateStatus(deviceId, firstLaunch, lastSeen, now, token, by)
     }
 
@@ -116,6 +120,7 @@ object LicenseManager {
             .edit()
             .putString(KEY_LICENSE_TOKEN, normalized)
             .putString(KEY_ACTIVATED_BY, "Kode Aktivasi")
+            .putBoolean(KEY_FORCED_LOCKED, false)
             .apply()
         return true
     }
@@ -155,15 +160,22 @@ object LicenseManager {
                     prefs.edit()
                         .putString(KEY_LICENSE_TOKEN, token)
                         .putString(KEY_ACTIVATED_BY, donator)
+                        .putBoolean(KEY_FORCED_LOCKED, false)
                         .apply()
                     LicenseStatus.ProActive(deviceId, donator)
                 }
                 forcedLocked -> {
-                    prefs.edit().remove(KEY_LICENSE_TOKEN).apply()
+                    prefs.edit()
+                        .remove(KEY_LICENSE_TOKEN)
+                        .putBoolean(KEY_FORCED_LOCKED, true)
+                        .apply()
                     LicenseStatus.TrialExpired(deviceId)
                 }
                 serverStatus == "trial" -> {
-                    prefs.edit().remove(KEY_LICENSE_TOKEN).apply()
+                    prefs.edit()
+                        .remove(KEY_LICENSE_TOKEN)
+                        .putBoolean(KEY_FORCED_LOCKED, false)
+                        .apply()
                     loadStatus(context)
                 }
                 else -> loadStatus(context)

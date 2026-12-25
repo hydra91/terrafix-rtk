@@ -2,12 +2,15 @@ package id.terrafix.rtk.core.license
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.os.Build
 import android.provider.Settings
+import id.terrafix.rtk.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 import java.security.MessageDigest
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
@@ -120,7 +123,16 @@ object LicenseManager {
     suspend fun checkOnlineApproval(context: Context): Result<LicenseStatus> = withContext(Dispatchers.IO) {
         runCatching {
             val deviceId = getDeviceId(context)
-            val conn = (URL("$LICENSE_SERVER/status?device_id=$deviceId").openConnection() as HttpURLConnection).apply {
+            val localStatus = loadStatus(context)
+            val trialState = when (localStatus) {
+                is LicenseStatus.ProActive -> "pro"
+                is LicenseStatus.TrialActive -> "trial"
+                is LicenseStatus.TrialExpired -> "expired"
+            }
+            val model = URLEncoder.encode("${Build.MANUFACTURER} ${Build.MODEL}".trim(), "UTF-8")
+            val version = URLEncoder.encode(BuildConfig.VERSION_NAME, "UTF-8")
+            val queryUrl = "$LICENSE_SERVER/status?device_id=$deviceId&model=$model&version=$version&trial_state=$trialState"
+            val conn = (URL(queryUrl).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 8000
                 readTimeout = 8000
                 requestMethod = "GET"
@@ -133,17 +145,28 @@ object LicenseManager {
             if (code !in 200..299) error("Server lisensi error (HTTP $code)")
             val json = JSONObject(body)
             val licensed = json.optBoolean("licensed", false)
+            val forcedLocked = json.optBoolean("forcedLocked", false)
+            val serverStatus = json.optString("status", "")
             val token = json.optString("token", "")
             val donator = json.optString("donator", "Saweria Auto-Approve")
-            if (licensed && verifyActivationCode(deviceId, token)) {
-                context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                    .edit()
-                    .putString(KEY_LICENSE_TOKEN, token)
-                    .putString(KEY_ACTIVATED_BY, donator)
-                    .apply()
-                LicenseStatus.ProActive(deviceId, donator)
-            } else {
-                loadStatus(context)
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            when {
+                licensed && verifyActivationCode(deviceId, token) -> {
+                    prefs.edit()
+                        .putString(KEY_LICENSE_TOKEN, token)
+                        .putString(KEY_ACTIVATED_BY, donator)
+                        .apply()
+                    LicenseStatus.ProActive(deviceId, donator)
+                }
+                forcedLocked -> {
+                    prefs.edit().remove(KEY_LICENSE_TOKEN).apply()
+                    LicenseStatus.TrialExpired(deviceId)
+                }
+                serverStatus == "trial" -> {
+                    prefs.edit().remove(KEY_LICENSE_TOKEN).apply()
+                    loadStatus(context)
+                }
+                else -> loadStatus(context)
             }
         }
     }

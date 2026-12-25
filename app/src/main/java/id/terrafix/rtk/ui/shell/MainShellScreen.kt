@@ -83,12 +83,10 @@ fun MainShellScreen(container: AppContainer) {
     val ctx = LocalContext.current
     var licenseStatus by remember { mutableStateOf(LicenseManager.loadStatus(ctx)) }
 
-    // Background silent check for auto-approve if still in trial
+    // Background silent heartbeat & auto-approve check (powers Monitor Live Admin Dashboard)
     LaunchedEffect(Unit) {
-        if (licenseStatus !is LicenseStatus.ProActive) {
-            LicenseManager.checkOnlineApproval(ctx).onSuccess { updated ->
-                if (updated is LicenseStatus.ProActive) licenseStatus = updated
-            }
+        LicenseManager.checkOnlineApproval(ctx).onSuccess { updated ->
+            licenseStatus = updated
         }
     }
 

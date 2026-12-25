@@ -41,6 +41,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -189,10 +192,26 @@ fun MainShellScreen(container: AppContainer) {
                             )
                         }
                     ) { pad ->
+                        val drawerOverscrollConnection = remember(pagerState, drawerState) {
+                            object : NestedScrollConnection {
+                                override fun onPostScroll(
+                                    consumed: Offset,
+                                    available: Offset,
+                                    source: NestedScrollSource
+                                ): Offset {
+                                    // When at leftmost tab (Proyek) and user swipes right past the edge -> open side drawer!
+                                    if (pagerState.currentPage == 0 && available.x > 24f && !drawerState.isOpen) {
+                                        scope.launch { drawerState.open() }
+                                        return Offset(available.x, 0f)
+                                    }
+                                    return Offset.Zero
+                                }
+                            }
+                        }
                         Box(Modifier.padding(pad).fillMaxSize()) {
                             HorizontalPager(
                                 state = pagerState,
-                                modifier = Modifier.fillMaxSize()
+                                modifier = Modifier.fillMaxSize().nestedScroll(drawerOverscrollConnection)
                             ) { pageIdx ->
                                 val activeTab = tabs[pageIdx]
                                 val tiles = remember(activeTab, strings) { buildTabTiles(activeTab, strings, ::push) }
@@ -209,22 +228,6 @@ fun MainShellScreen(container: AppContainer) {
                                     crsName = activeCrs.name,
                                     fix = fix,
                                     modifier = Modifier.fillMaxSize()
-                                )
-                            }
-                            // Preserve left-edge swipe to open Drawer when on leftmost tab (Proyek)
-                            if (pagerState.currentPage == 0) {
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.CenterStart)
-                                        .fillMaxHeight()
-                                        .width(28.dp)
-                                        .pointerInput(Unit) {
-                                            detectHorizontalDragGestures { _, dragAmount ->
-                                                if (dragAmount > 10f && !drawerState.isOpen) {
-                                                    scope.launch { drawerState.open() }
-                                                }
-                                            }
-                                        }
                                 )
                             }
                         }

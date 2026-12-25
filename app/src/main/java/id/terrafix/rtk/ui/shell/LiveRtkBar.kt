@@ -172,7 +172,7 @@ fun LiveRtkBar(
                     color = Color(0xD8FFFFFF),
                     border = BorderStroke(1.2.dp, Color.White),
                     shadowElevation = 0.dp,
-                    modifier = Modifier.size(40.dp),
+                    modifier = Modifier.size(48.dp),
                     onClick = onMenuClick
                 ) {
                     Box(contentAlignment = Alignment.Center) {
@@ -212,7 +212,7 @@ fun LiveRtkBar(
                     color = Color(0xD8FFFFFF),
                     border = BorderStroke(1.2.dp, Color.White),
                     shadowElevation = 0.dp,
-                    modifier = Modifier.size(40.dp),
+                    modifier = Modifier.size(48.dp),
                     onClick = onConnectClick
                 ) {
                     Box(contentAlignment = Alignment.Center) {

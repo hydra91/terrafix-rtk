@@ -8,6 +8,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -30,6 +31,7 @@ import java.time.Instant
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SubScreenScaffold(title: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val visuals = id.terrafix.rtk.ui.theme.LocalTerraFixVisuals.current
     Scaffold(
         topBar = {
             TopAppBar(
@@ -40,9 +42,9 @@ fun SubScreenScaffold(title: String, onBack: () -> Unit, content: @Composable Co
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.secondary,
-                    titleContentColor = MaterialTheme.colorScheme.onSecondary,
-                    navigationIconContentColor = MaterialTheme.colorScheme.onSecondary
+                    containerColor = visuals.headerBg,
+                    titleContentColor = visuals.headerFg,
+                    navigationIconContentColor = visuals.headerFg
                 )
             )
         }
@@ -52,6 +54,7 @@ fun SubScreenScaffold(title: String, onBack: () -> Unit, content: @Composable Co
                 .padding(pad)
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             content = content
@@ -240,7 +243,7 @@ fun InterfaceStyleScreen(container: AppContainer, onBack: () -> Unit) {
                     ) {
                         if (selected) {
                             Box(contentAlignment = Alignment.Center) {
-                                Text("✓", color = androidx.compose.ui.graphics.Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall)
+                                Icon(Icons.Default.Check, contentDescription = "Dipilih", tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(15.dp))
                             }
                         }
                     }

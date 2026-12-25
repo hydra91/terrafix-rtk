@@ -1,9 +1,12 @@
 package id.terrafix.rtk.ui.survey
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AddLocationAlt
@@ -12,9 +15,12 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -90,6 +96,8 @@ fun MapSurveyScreen(container: AppContainer, onBack: () -> Unit) {
     val s by container.activeSettings.collectAsState()
     val crs by container.activeCrs.collectAsState()
     val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
+    val visuals = id.terrafix.rtk.ui.theme.LocalTerraFixVisuals.current
     var code by remember { mutableStateOf("PTK") }
     var feedback by remember { mutableStateOf("") }
     var basemap by remember { mutableStateOf(BasemapLayer.ESRI_SATELLITE) }
@@ -110,24 +118,25 @@ fun MapSurveyScreen(container: AppContainer, onBack: () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Survei Peta (${fix.fixQuality})") },
+                title = { Text("Survei Peta (${fix.fixQuality})", fontWeight = FontWeight.Bold) },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = TerraFixColors.SlateNavy, titleContentColor = Color.White, navigationIconContentColor = Color.White)
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = visuals.headerBg, titleContentColor = visuals.headerFg, navigationIconContentColor = visuals.headerFg)
             )
         },
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     scope.launch {
                         val ptName = "${s.pointPrefix}${s.nextPointNumber}"
                         val res = storeMeasuredPoint(container, ptName, code)
                         feedback = res.fold(onSuccess = { "Tersimpan: ${it.name}" }, onFailure = { it.message.orEmpty() })
                     }
                 },
-                containerColor = TerraFixColors.PrimaryTeal,
+                containerColor = visuals.accentPrimary,
                 contentColor = Color.White,
                 icon = { Icon(Icons.Default.AddLocationAlt, null) },
-                text = { Text("Ukur ${s.pointPrefix}${s.nextPointNumber}") }
+                text = { Text("Ukur ${s.pointPrefix}${s.nextPointNumber}", fontWeight = FontWeight.Bold) }
             )
         }
     ) { pad ->
@@ -142,20 +151,41 @@ fun MapSurveyScreen(container: AppContainer, onBack: () -> Unit) {
                 recenterTrigger = recenterCount,
                 modifier = Modifier.fillMaxSize()
             )
-            Column(Modifier.align(Alignment.TopStart).padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Card {
-                    Column(Modifier.padding(8.dp)) {
-                        if (liveGrid != null) {
-                            Text(String.format(Locale.US, "N: %.3f  E: %.3f  Z: %.3f", liveGrid.north, liveGrid.east, liveGrid.elev), fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                        } else {
-                            Text("Offline — hubungkan alat / Simulator di Config", fontSize = 12.sp)
+            Column(Modifier.align(Alignment.TopStart).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val fixColor = when {
+                    !fix.connected -> TerraFixColors.OfflineGray
+                    fix.fixQuality == FixQuality.FIXED -> TerraFixColors.FixGreen
+                    fix.fixQuality == FixQuality.FLOAT -> TerraFixColors.FloatAmber
+                    else -> TerraFixColors.SingleRed
+                }
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                    border = BorderStroke(1.dp, fixColor.copy(alpha = 0.6f)),
+                    shadowElevation = 4.dp
+                ) {
+                    Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Box(
+                                modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(fixColor).padding(horizontal = 7.dp, vertical = 2.dp)
+                            ) {
+                                Text(if (fix.connected) fix.fixQuality.name else "OFFLINE", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            }
+                            if (liveGrid != null) {
+                                Text(String.format(Locale.US, "H:%.3fm  V:%.3fm  Sat:%d", fix.hrms.coerceAtMost(99.9), fix.vrms.coerceAtMost(99.9), fix.satUsed), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            } else {
+                                Text("Hubungkan alat / Simulator di Konfigurasi", fontSize = 11.sp)
+                            }
                         }
-                        Text("CRS: ${crs.id} | Pole: ${s.poleHeightMeters}m | ${feedback.ifEmpty { basemap.label }}", fontSize = 11.sp)
+                        if (liveGrid != null) {
+                            Text(String.format(Locale.US, "N: %.3f  E: %.3f  Z: %.3f", liveGrid.north, liveGrid.east, liveGrid.elev), style = CoordMonoStyle, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Text("CRS: ${crs.id} | Pole: ${s.poleHeightMeters}m | ${feedback.ifEmpty { basemap.label }}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     FilterChip(
                         selected = !s.requireFixedOnly,
@@ -171,11 +201,11 @@ fun MapSurveyScreen(container: AppContainer, onBack: () -> Unit) {
                     }
                 }
             }
-            SmallFloatingActionButton(
+            FloatingActionButton(
                 onClick = { recenterCount++ },
-                modifier = Modifier.align(Alignment.BottomStart).padding(16.dp),
-                containerColor = TerraFixColors.SlateNavy,
-                contentColor = Color.White
+                modifier = Modifier.align(Alignment.BottomStart).padding(16.dp).size(48.dp),
+                containerColor = visuals.headerBg,
+                contentColor = visuals.headerFg
             ) { Icon(Icons.Default.MyLocation, contentDescription = "Pusatkan") }
         }
     }
@@ -319,8 +349,12 @@ fun PointStakeoutScreen(container: AppContainer, initialPointId: Long?, onBack: 
         if (points.isEmpty()) {
             Text("Belum ada titik target. Tambahkan titik dulu di Proyek -> Daftar Titik.")
         } else {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                points.take(5).forEach { p ->
+            val haptic = LocalHapticFeedback.current
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                points.take(15).forEach { p ->
                     FilterChip(p.id == targetId, { targetId = p.id }, label = { Text(p.name) })
                 }
             }
@@ -330,7 +364,7 @@ fun PointStakeoutScreen(container: AppContainer, initialPointId: Long?, onBack: 
                     stakeTarget = GridCoord(target.north, target.east, target.elev),
                     crs = crs,
                     basemap = BasemapLayer.ESRI_SATELLITE,
-                    modifier = Modifier.fillMaxWidth().height(190.dp)
+                    modifier = Modifier.fillMaxWidth().height(200.dp).clip(RoundedCornerShape(16.dp))
                 )
                 // Bullseye Radar
                 Box(Modifier.fillMaxWidth().height(140.dp), contentAlignment = Alignment.Center) {
@@ -361,11 +395,12 @@ fun PointStakeoutScreen(container: AppContainer, initialPointId: Long?, onBack: 
                     }
                 }
                 Button(onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     scope.launch {
                         val res = storeMeasuredPoint(container, "${target.name}_STK", "STK", "STAKE")
                         msg = res.fold(onSuccess = { "As-Staked ${it.name} tersimpan!" }, onFailure = { it.message.orEmpty() })
                     }
-                }, modifier = Modifier.fillMaxWidth()) { Text("Simpan Hasil Stakeout") }
+                }, modifier = Modifier.fillMaxWidth().height(50.dp)) { Text("Simpan Hasil Stakeout", fontWeight = FontWeight.Bold) }
             }
         }
         if (msg.isNotEmpty()) Text(msg, color = MaterialTheme.colorScheme.primary)
@@ -385,12 +420,15 @@ fun LineArcStakeoutScreen(container: AppContainer, initialLineId: Long?, onBack:
         if (lines.isEmpty()) {
             Text("Belum ada garis/busur. Buat dulu di Proyek -> Garis / Busur.")
         } else {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                lines.take(5).forEach { l -> FilterChip(l.id == lineId, { lineId = l.id }, label = { Text(l.name) }) }
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                lines.take(15).forEach { l -> FilterChip(l.id == lineId, { lineId = l.id }, label = { Text(l.name) }) }
             }
             selected?.let { l ->
                 val verts = remember(l.verticesSerialized) { DxfCodec.parseVertices(l.verticesSerialized) }
-                SurveyCanvas(points = emptyList(), lines = listOf(l), liveGrid = liveGrid, modifier = Modifier.fillMaxWidth().height(210.dp))
+                SurveyCanvas(points = emptyList(), lines = listOf(l), liveGrid = liveGrid, modifier = Modifier.fillMaxWidth().height(210.dp).clip(RoundedCornerShape(16.dp)))
                 if (verts.size >= 2 && liveGrid != null) {
                     val d = if (l.isArc && verts.size >= 3) {
                         StakeoutGeometry.arcStakeout(liveGrid, verts[0], verts[1], verts[2])

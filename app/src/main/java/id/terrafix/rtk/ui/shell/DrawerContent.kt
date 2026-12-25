@@ -7,6 +7,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -20,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import id.terrafix.rtk.data.local.AppSettings
 import id.terrafix.rtk.ui.theme.AppStrings
+import id.terrafix.rtk.ui.theme.LocalTerraFixVisuals
 import id.terrafix.rtk.ui.theme.TerraFixColors
 
 @Composable
@@ -33,29 +35,30 @@ fun DrawerContent(
     onToggleRecordTrack: (Boolean) -> Unit,
     onToggleFloatBtn: (Boolean) -> Unit
 ) {
+    val visuals = LocalTerraFixVisuals.current
     ModalDrawerSheet(modifier = Modifier.width(300.dp)) {
-        Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-            // Operator Header
+        Column(modifier = Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding()) {
+            // Operator Header (follows active theme)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(TerraFixColors.PrimaryTeal)
+                    .background(visuals.headerBg)
                     .statusBarsPadding()
                     .padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
-                    modifier = Modifier.size(48.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.2f)),
+                    modifier = Modifier.size(48.dp).clip(CircleShape).background(visuals.accentPrimary.copy(alpha = 0.25f)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Default.Person, contentDescription = null, tint = Color.White, modifier = Modifier.size(28.dp))
+                    Icon(Icons.Default.Person, contentDescription = null, tint = visuals.headerFg, modifier = Modifier.size(28.dp))
                 }
                 Spacer(Modifier.width(12.dp))
                 Column {
-                    Text(settings.operatorName, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                    Text(settings.operatorName, color = visuals.headerFg, fontWeight = FontWeight.Bold, fontSize = 17.sp)
                     Text(
                         text = activeProjectName,
-                        color = Color(0xFFCCFBF1),
+                        color = visuals.headerFg.copy(alpha = 0.78f),
                         fontSize = 12.sp,
                         modifier = Modifier.clickable { onNavigate(Screen.Projects) }
                     )
@@ -75,7 +78,7 @@ fun DrawerContent(
             DrawerItem(Icons.Default.Public, strings.dLocalizationPacks) { onNavigate(Screen.LocalizationPacks) }
             HorizontalDivider()
             DrawerSwitch(Icons.Default.Timeline, strings.dRecordTrack, settings.recordTrack, onToggleRecordTrack)
-            DrawerItem(Icons.Default.MenuBook, strings.dFieldGuide) { onNavigate(Screen.FieldGuide) }
+            DrawerItem(Icons.AutoMirrored.Filled.MenuBook, strings.dFieldGuide) { onNavigate(Screen.FieldGuide) }
             DrawerSwitch(Icons.Default.SmartButton, strings.dFloatButton, settings.showFloatButton, onToggleFloatBtn)
             DrawerItem(Icons.Default.SystemUpdate, "Cek Update Aplikasi (GitHub)", "v${id.terrafix.rtk.BuildConfig.VERSION_NAME}") { onNavigate(Screen.AppUpdate) }
             DrawerItem(Icons.Default.BugReport, strings.dDiagnosticsLog) { onNavigate(Screen.DiagnosticsLog) }
@@ -89,6 +92,7 @@ private fun DrawerItem(icon: ImageVector, title: String, subtitle: String? = nul
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 48.dp)
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -109,6 +113,7 @@ private fun DrawerSwitch(icon: ImageVector, title: String, checked: Boolean, onC
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 48.dp)
             .clickable { onCheckedChange(!checked) }
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically

@@ -1,6 +1,11 @@
 package id.terrafix.rtk.ui.shell
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -15,7 +20,12 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.CallMerge
+import androidx.compose.material.icons.automirrored.filled.CallSplit
+import androidx.compose.material.icons.automirrored.filled.CompareArrows
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.Label
+import androidx.compose.material.icons.automirrored.filled.RotateRight
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -141,21 +151,28 @@ fun MainShellScreen(container: AppContainer) {
                             )
                         }
                     ) { pad ->
-                        val tiles = remember(screen.tab, strings) { buildTabTiles(screen.tab, strings, ::push) }
-                        val tabTitle = when (screen.tab) {
-                            MainTab.PROJECT -> strings.tabProject
-                            MainTab.SURVEY -> strings.tabSurvey
-                            MainTab.CONFIG -> strings.tabConfig
-                            MainTab.TOOLS -> strings.tabTools
-                        }
-                        ThemedTabContent(
-                            tiles = tiles,
-                            tabTitle = tabTitle,
-                            projectName = activeProject?.name ?: "Proyek_Default",
-                            crsName = activeCrs.name,
-                            fix = fix,
+                        AnimatedContent(
+                            targetState = screen.tab,
+                            transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(110)) },
+                            label = "tabTransition",
                             modifier = Modifier.padding(pad).fillMaxSize()
-                        )
+                        ) { activeTab ->
+                            val tiles = remember(activeTab, strings) { buildTabTiles(activeTab, strings, ::push) }
+                            val tabTitle = when (activeTab) {
+                                MainTab.PROJECT -> strings.tabProject
+                                MainTab.SURVEY -> strings.tabSurvey
+                                MainTab.CONFIG -> strings.tabConfig
+                                MainTab.TOOLS -> strings.tabTools
+                            }
+                            ThemedTabContent(
+                                tiles = tiles,
+                                tabTitle = tabTitle,
+                                projectName = activeProject?.name ?: "Proyek_Default",
+                                crsName = activeCrs.name,
+                                fix = fix,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
                     }
                 }
             }
@@ -1053,7 +1070,7 @@ private fun buildTabTiles(tab: MainTab, s: AppStrings, push: (Screen) -> Unit): 
             MenuTile(s.mSurfaces, "Model kontur TIN 3D", "3D", Icons.Default.Terrain, teal) { push(Screen.SurfacesScreen(isStakeout = false)) },
             MenuTile(s.mRoads, "Desain alinyemen & STA", "ROAD", Icons.Default.AddRoad, teal) { push(Screen.RoadsScreen("DESIGN")) },
             MenuTile(s.mImages, "Galeri foto titik lapangan", "FOTO", Icons.Default.PhotoCamera, teal) { push(Screen.Images) },
-            MenuTile(s.mCodes, "Kode fitur & atribut", "KODE", Icons.Default.Label, teal) { push(Screen.Codes) },
+            MenuTile(s.mCodes, "Kode fitur & atribut", "KODE", Icons.AutoMirrored.Filled.Label, teal) { push(Screen.Codes) },
             MenuTile(s.mLayers, "Atur layer peta & CAD", "LAYER", Icons.Default.Layers, teal) { push(Screen.Layers) },
             MenuTile(s.mImport, "Impor CSV / DXF / KML", "IN", Icons.Default.FileDownload, amber) { push(Screen.ImportExport(isExport = false)) },
             MenuTile(s.mExport, "Ekspor CSV / DXF / GeoJSON", "OUT", Icons.Default.FileUpload, amber) { push(Screen.ImportExport(isExport = true)) },
@@ -1093,7 +1110,7 @@ private fun buildTabTiles(tab: MainTab, s: AppStrings, push: (Screen) -> Unit): 
         MainTab.TOOLS -> listOf(
             MenuTile(s.mInverse, "Jarak, azimut & beda tinggi", "COGO", Icons.Default.Straighten, teal) { push(Screen.InverseTool) },
             MenuTile(s.mArea, "Hitung luas poligon shoelace", "AREA", Icons.Default.SquareFoot, teal) { push(Screen.AreaTool) },
-            MenuTile(s.mTransformation, "Konversi WGS84 ↔ TM-3°/UTM", "XFRM", Icons.Default.CompareArrows, teal) { push(Screen.TransformationTool) },
+            MenuTile(s.mTransformation, "Konversi WGS84 ↔ TM-3°/UTM", "XFRM", Icons.AutoMirrored.Filled.CompareArrows, teal) { push(Screen.TransformationTool) },
             MenuTile(s.mAngleConversion, "DMS ↔ Desimal ↔ Radian", "DMS", Icons.Default.CompassCalibration, teal) { push(Screen.AngleConversionTool) },
             MenuTile(s.mMapAdjustment, "Translasi & rotasi koordinat", "ADJ", Icons.Default.OpenWith, teal) { push(Screen.VolParamAdjTool("ADJ")) },
             MenuTile(s.mVolumes, "Volume galian & timbunan", "VOL", Icons.Default.ViewInAr, teal) { push(Screen.VolParamAdjTool("VOL")) },
@@ -1102,10 +1119,10 @@ private fun buildTabTiles(tab: MainTab, s: AppStrings, push: (Screen) -> Unit): 
             MenuTile(s.mParamCalc, "Hitung 4/7 parameter datum", "7P", Icons.Default.Functions, teal) { push(Screen.VolParamAdjTool("PARAM")) },
             MenuTile(s.mPointToLine, "Jarak tegak lurus ke garis", "P2L", Icons.Default.Height, teal) { push(Screen.PointLineOffsetTool(isOffset = false)) },
             MenuTile(s.mOffsetDist, "Titik baru dari STA + offset", "OFF", Icons.Default.TurnRight, teal) { push(Screen.PointLineOffsetTool(isOffset = true)) },
-            MenuTile(s.mDeflection, "Sudut belok dari 3 titik", "DEFL", Icons.Default.CallSplit, teal) { push(Screen.DeflRotBisectTool("DEFL")) },
-            MenuTile(s.mRotation, "Putar titik pada poros", "ROT", Icons.Default.RotateRight, teal) { push(Screen.DeflRotBisectTool("ROT")) },
+            MenuTile(s.mDeflection, "Sudut belok dari 3 titik", "DEFL", Icons.AutoMirrored.Filled.CallSplit, teal) { push(Screen.DeflRotBisectTool("DEFL")) },
+            MenuTile(s.mRotation, "Putar titik pada poros", "ROT", Icons.AutoMirrored.Filled.RotateRight, teal) { push(Screen.DeflRotBisectTool("ROT")) },
             MenuTile(s.mIntersection, "4 metode perpotongan garis", "INT", Icons.Default.Add, amber) { push(Screen.IntersectionTool) },
-            MenuTile(s.mBisectAngle, "Garis bagi sudut tengah", "BIS", Icons.Default.CallMerge, teal) { push(Screen.DeflRotBisectTool("BISECT")) },
+            MenuTile(s.mBisectAngle, "Garis bagi sudut tengah", "BIS", Icons.AutoMirrored.Filled.CallMerge, teal) { push(Screen.DeflRotBisectTool("BISECT")) },
             MenuTile(s.mDivideLine, "Bagi garis jadi N segmen", "DIV", Icons.Default.ContentCut, teal) { push(Screen.DivideOrAverageTool(isAverage = false)) },
             MenuTile(s.mPointAverage, "Rata-rata koordinat titik", "AVG", Icons.Default.Functions, teal) { push(Screen.DivideOrAverageTool(isAverage = true)) }
         )

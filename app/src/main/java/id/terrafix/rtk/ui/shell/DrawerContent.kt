@@ -19,6 +19,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import id.terrafix.rtk.core.license.LicenseManager
+import id.terrafix.rtk.core.license.LicenseStatus
 import id.terrafix.rtk.data.local.AppSettings
 import id.terrafix.rtk.ui.theme.AppStrings
 import id.terrafix.rtk.ui.theme.LocalTerraFixVisuals
@@ -28,6 +30,7 @@ import id.terrafix.rtk.ui.theme.TerraFixColors
 fun DrawerContent(
     settings: AppSettings,
     activeProjectName: String,
+    licenseStatus: LicenseStatus,
     strings: AppStrings,
     onNavigate: (Screen) -> Unit,
     onToggleWarnBase: (Boolean) -> Unit,
@@ -65,6 +68,13 @@ fun DrawerContent(
                 }
             }
 
+            val licSub = when (licenseStatus) {
+                is LicenseStatus.ProActive -> "Pro Aktif Permanen (${licenseStatus.deviceId})"
+                is LicenseStatus.TrialActive -> "Uji Coba • Sisa ${LicenseManager.formatRemaining(licenseStatus.remainingMs)}"
+                is LicenseStatus.TrialExpired -> "Masa Uji Coba Habis — Aktivasi Rp 55.000"
+            }
+            DrawerItem(Icons.Default.Verified, "Lisensi TerraFix Pro", licSub) { onNavigate(Screen.LicensePaywall) }
+            HorizontalDivider()
             DrawerItem(Icons.Default.Tune, strings.dSoftwareSettings) { onNavigate(Screen.SoftwareSettings) }
             DrawerItem(Icons.Default.Archive, strings.dBackupRestore) { onNavigate(Screen.BackupRestore) }
             DrawerItem(Icons.Default.Palette, strings.dInterfaceStyle, settings.themePreset.title) { onNavigate(Screen.InterfaceStyle) }

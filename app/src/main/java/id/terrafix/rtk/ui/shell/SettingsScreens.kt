@@ -557,9 +557,14 @@ fun AppUpdateScreen(container: AppContainer, onBack: () -> Unit) {
         Text(status, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Medium)
         release?.let { rel ->
             Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Rilis: ${rel.tagName} (${rel.apkFileName})", fontWeight = FontWeight.Bold)
-                    Text(rel.releaseNotes, style = MaterialTheme.typography.bodySmall)
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Rilis Terbaru: ${rel.tagName} (${rel.apkFileName})", fontWeight = FontWeight.Bold)
+                    HorizontalDivider()
+                    Text("Catatan Pembaruan (Changelog):", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        rel.releaseNotes.ifBlank { "• Perbaikan stabilitas dan peningkatan performa aplikasi." },
+                        style = MaterialTheme.typography.bodySmall
+                    )
                     if (downloading) {
                         LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth())
                         Text("Mengunduh... $progress%")
@@ -582,6 +587,17 @@ fun AppUpdateScreen(container: AppContainer, onBack: () -> Unit) {
                         modifier = Modifier.fillMaxWidth()
                     ) { Text(if (downloading) "Mengunduh $progress%..." else "Unduh & Install ${rel.tagName}") }
                 }
+            }
+        }
+        HorizontalDivider()
+        Text("Riwayat Versi Terbaru (TerraFix RTK)", fontWeight = FontWeight.Bold)
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("v1.0.9 — Uji coba 2 hari + Saweria Auto-Approve (Rp 55.000), swipe bar kiri, changelog otomatis", style = MaterialTheme.typography.bodySmall)
+                Text("v1.0.8 — Swipe kiri-kanan antar tab utama & tombol timbul 3D", style = MaterialTheme.typography.bodySmall)
+                Text("v1.0.7 — Polesan UI/UX Pro Max (48dp touch, haptics, HUD peta)", style = MaterialTheme.typography.bodySmall)
+                Text("v1.0.6 — Menu Profil Kerja Base & Rover lengkap (NTRIP / Radio UHF)", style = MaterialTheme.typography.bodySmall)
+                Text("v1.0.5 — Perbaikan presisi peta satelit Web Mercator + tombol cepat izinkan FLOAT", style = MaterialTheme.typography.bodySmall)
             }
         }
     }

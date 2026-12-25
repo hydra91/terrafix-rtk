@@ -8,6 +8,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
@@ -40,6 +41,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -48,6 +51,8 @@ import androidx.compose.ui.unit.sp
 import id.terrafix.rtk.AppContainer
 import id.terrafix.rtk.core.gnss.FixQuality
 import id.terrafix.rtk.core.gnss.GnssFixState
+import id.terrafix.rtk.core.license.LicenseManager
+import id.terrafix.rtk.core.license.LicenseStatus
 import id.terrafix.rtk.ui.config.*
 import id.terrafix.rtk.ui.project.*
 import id.terrafix.rtk.ui.survey.*
@@ -75,6 +80,27 @@ fun MainShellScreen(container: AppContainer) {
     val strings = Strings.of(settings.language)
     val scope = rememberCoroutineScope()
     val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val ctx = LocalContext.current
+    var licenseStatus by remember { mutableStateOf(LicenseManager.loadStatus(ctx)) }
+
+    // Background silent check for auto-approve if still in trial
+    LaunchedEffect(Unit) {
+        if (licenseStatus !is LicenseStatus.ProActive) {
+            LicenseManager.checkOnlineApproval(ctx).onSuccess { updated ->
+                if (updated is LicenseStatus.ProActive) licenseStatus = updated
+            }
+        }
+    }
+
+    // Hard lock after 2-day trial expires until Saweria Rp 55.000 auto-approve or code activation
+    if (licenseStatus is LicenseStatus.TrialExpired) {
+        PaywallScreen(
+            status = licenseStatus,
+            isBlocking = true,
+            onUnlocked = { licenseStatus = it }
+        )
+        return
+    }
 
     var backStack by remember { mutableStateOf<List<Screen>>(listOf(Screen.Home(MainTab.PROJECT))) }
     val current = backStack.last()
@@ -106,6 +132,7 @@ fun MainShellScreen(container: AppContainer) {
             DrawerContent(
                 settings = settings,
                 activeProjectName = activeProject?.name ?: "Proyek_Default",
+                licenseStatus = licenseStatus,
                 strings = strings,
                 onNavigate = { target ->
                     scope.launch { drawerState.close() }
@@ -164,26 +191,44 @@ fun MainShellScreen(container: AppContainer) {
                             )
                         }
                     ) { pad ->
-                        HorizontalPager(
-                            state = pagerState,
-                            modifier = Modifier.padding(pad).fillMaxSize()
-                        ) { pageIdx ->
-                            val activeTab = tabs[pageIdx]
-                            val tiles = remember(activeTab, strings) { buildTabTiles(activeTab, strings, ::push) }
-                            val tabTitle = when (activeTab) {
-                                MainTab.PROJECT -> strings.tabProject
-                                MainTab.SURVEY -> strings.tabSurvey
-                                MainTab.CONFIG -> strings.tabConfig
-                                MainTab.TOOLS -> strings.tabTools
-                            }
-                            ThemedTabContent(
-                                tiles = tiles,
-                                tabTitle = tabTitle,
-                                projectName = activeProject?.name ?: "Proyek_Default",
-                                crsName = activeCrs.name,
-                                fix = fix,
+                        Box(Modifier.padding(pad).fillMaxSize()) {
+                            HorizontalPager(
+                                state = pagerState,
                                 modifier = Modifier.fillMaxSize()
-                            )
+                            ) { pageIdx ->
+                                val activeTab = tabs[pageIdx]
+                                val tiles = remember(activeTab, strings) { buildTabTiles(activeTab, strings, ::push) }
+                                val tabTitle = when (activeTab) {
+                                    MainTab.PROJECT -> strings.tabProject
+                                    MainTab.SURVEY -> strings.tabSurvey
+                                    MainTab.CONFIG -> strings.tabConfig
+                                    MainTab.TOOLS -> strings.tabTools
+                                }
+                                ThemedTabContent(
+                                    tiles = tiles,
+                                    tabTitle = tabTitle,
+                                    projectName = activeProject?.name ?: "Proyek_Default",
+                                    crsName = activeCrs.name,
+                                    fix = fix,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                            // Preserve left-edge swipe to open Drawer when on leftmost tab (Proyek)
+                            if (pagerState.currentPage == 0) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.CenterStart)
+                                        .fillMaxHeight()
+                                        .width(28.dp)
+                                        .pointerInput(Unit) {
+                                            detectHorizontalDragGestures { _, dragAmount ->
+                                                if (dragAmount > 10f && !drawerState.isOpen) {
+                                                    scope.launch { drawerState.open() }
+                                                }
+                                            }
+                                        }
+                                )
+                            }
                         }
                     }
                 }
@@ -244,6 +289,12 @@ fun MainShellScreen(container: AppContainer) {
             Screen.FieldGuide -> FieldGuideScreen(::pop)
             Screen.DiagnosticsLog -> DiagnosticsLogScreen(container, ::pop)
             Screen.AppUpdate -> AppUpdateScreen(container, ::pop)
+            Screen.LicensePaywall -> PaywallScreen(
+                status = licenseStatus,
+                isBlocking = false,
+                onUnlocked = { licenseStatus = it },
+                onBack = ::pop
+            )
             is Screen.Phase2Preview -> Phase2PreviewScreen(screen.title, screen.description, ::pop)
         }
     }

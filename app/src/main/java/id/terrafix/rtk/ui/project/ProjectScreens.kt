@@ -17,6 +17,8 @@ import id.terrafix.rtk.core.geodesy.*
 import id.terrafix.rtk.core.io.DxfCodec
 import id.terrafix.rtk.data.local.*
 import id.terrafix.rtk.ui.shell.SubScreenScaffold
+import id.terrafix.rtk.ui.survey.MapViewportMath
+import id.terrafix.rtk.ui.theme.CoordMonoStyle
 import id.terrafix.rtk.ui.theme.TerraFixColors
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -185,10 +187,12 @@ fun SinglePointLocScreen(container: AppContainer, onBack: () -> Unit) {
 @Composable
 fun PointsScreen(container: AppContainer, onBack: () -> Unit, onStakeout: (Long) -> Unit) {
     val proj by container.activeProject.collectAsState()
+    val crs by container.activeCrs.collectAsState()
     val points by remember(proj?.id) { container.projectRepo.observePoints(proj?.id ?: 1L) }.collectAsState(emptyList())
     val scope = rememberCoroutineScope()
     var query by remember { mutableStateOf("") }
     var showAdd by remember { mutableStateOf(false) }
+    var showAll by remember { mutableStateOf(false) }
 
     var addName by remember { mutableStateOf("BM01") }
     var addN by remember { mutableStateOf("") }
@@ -197,6 +201,12 @@ fun PointsScreen(container: AppContainer, onBack: () -> Unit, onStakeout: (Long)
     var addCode by remember { mutableStateOf("BM") }
 
     SubScreenScaffold("Daftar Titik (${points.size})", onBack) {
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("Proyek Aktif: ${proj?.name ?: "Proyek_Default"}", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Text("CRS: ${crs.name} (${crs.id})", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(query, { query = it }, label = { Text("Cari nama / kode") }, modifier = Modifier.weight(1f))
             Button(onClick = { showAdd = !showAdd }) { Text("+ Input") }
@@ -232,13 +242,33 @@ fun PointsScreen(container: AppContainer, onBack: () -> Unit, onStakeout: (Long)
                 }
             }
         }
-        val filtered = points.filter { query.isBlank() || it.name.contains(query, true) || it.code.contains(query, true) }
-        filtered.forEach { pt ->
+        val filtered = remember(points, query) {
+            points.filter { query.isBlank() || it.name.contains(query, true) || it.code.contains(query, true) }
+        }
+        val visible = if (showAll) filtered else filtered.take(100)
+        visible.forEach { pt ->
+            val g = GridCoord(pt.north, pt.east, pt.elev)
+            val wgs = remember(pt.id, pt.north, pt.east, crs.id) {
+                runCatching { GeodesyEngine.gridToWgs84(g, crs) }.getOrNull()
+            }
+            val warn = remember(pt.id, pt.north, pt.east, crs.id) {
+                MapViewportMath.diagnoseCrsMismatch(g, crs)
+            }
             Card(Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text("${pt.name}  [${pt.code.ifEmpty { pt.pointType }} • ${pt.fixQuality}]", fontWeight = FontWeight.Bold)
-                        Text(String.format(Locale.US, "N: %.3f  E: %.3f  Z: %.3f", pt.north, pt.east, pt.elev), fontSize = 12.sp)
+                        Text(String.format(Locale.US, "N: %.3f  E: %.3f  Z: %.3f", pt.north, pt.east, pt.elev), style = CoordMonoStyle, fontSize = 12.sp)
+                        wgs?.let { w ->
+                            Text(
+                                String.format(Locale.US, "WGS84: %.6f°, %.6f°", w.latDeg, w.lonDeg),
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (warn != null) {
+                            Text("⚠ $warn", fontSize = 10.sp, color = TerraFixColors.AccentAmber, fontWeight = FontWeight.SemiBold)
+                        }
                     }
                     IconButton(onClick = { onStakeout(pt.id) }) {
                         Icon(Icons.Default.Flag, contentDescription = "Stakeout", tint = TerraFixColors.AccentAmber)
@@ -247,6 +277,11 @@ fun PointsScreen(container: AppContainer, onBack: () -> Unit, onStakeout: (Long)
                         Icon(Icons.Default.Delete, contentDescription = "Hapus")
                     }
                 }
+            }
+        }
+        if (!showAll && filtered.size > 100) {
+            OutlinedButton(onClick = { showAll = true }, modifier = Modifier.fillMaxWidth()) {
+                Text("Tampilkan Semua (${filtered.size} titik)")
             }
         }
     }

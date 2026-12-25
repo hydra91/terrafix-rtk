@@ -17,7 +17,16 @@ data class ReleaseInfo(
     val apkFileName: String
 )
 
+sealed interface UpdateCheckOutcome {
+    data class UpdateAvailable(val release: ReleaseInfo) : UpdateCheckOutcome
+    data class UpToDate(val latestTag: String) : UpdateCheckOutcome
+}
+
 object AppUpdater {
+
+    fun evaluateUpdate(release: ReleaseInfo, currentVersion: String): UpdateCheckOutcome =
+        if (isNewerVersion(release.tagName, currentVersion)) UpdateCheckOutcome.UpdateAvailable(release)
+        else UpdateCheckOutcome.UpToDate(release.tagName)
 
     fun isNewerVersion(latestTag: String, currentVersion: String): Boolean {
         fun parts(v: String): List<Int> = v.trim().removePrefix("v").removePrefix("V")

@@ -38,4 +38,16 @@ class AppUpdaterTest {
         assertEquals("TerraFix-RTK-v1.1.0.apk", info.apkFileName)
         assertTrue(info.releaseNotes.contains("Perbaikan NTRIP"))
     }
+
+    @Test
+    fun evaluatesStartupUpdateOutcomeAsUpdateAvailableOrUpToDate() {
+        val rel = ReleaseInfo("v1.0.19", "1.0.19", "Fix zoom lag", "https://example.com/a.apk", "a.apk")
+        val newer = AppUpdater.evaluateUpdate(rel, currentVersion = "1.0.18")
+        assertTrue(newer is UpdateCheckOutcome.UpdateAvailable)
+        assertEquals("v1.0.19", (newer as UpdateCheckOutcome.UpdateAvailable).release.tagName)
+
+        val same = AppUpdater.evaluateUpdate(rel, currentVersion = "1.0.19")
+        assertTrue(same is UpdateCheckOutcome.UpToDate)
+        assertEquals("v1.0.19", (same as UpdateCheckOutcome.UpToDate).latestTag)
+    }
 }

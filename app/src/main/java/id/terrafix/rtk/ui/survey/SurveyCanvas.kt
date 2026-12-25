@@ -27,6 +27,8 @@ import id.terrafix.rtk.ui.theme.TerraFixColors
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlin.math.*
 
 @Composable
@@ -60,7 +62,7 @@ fun SurveyCanvas(
     var tileVersion by remember { mutableStateOf(0) }
     val reusablePath = remember { Path() }
 
-    // Pre-parse all project lines ONCE when `lines` changes — zero String.split during 60fps draw
+    // Pre-parse all project lines ONCE when `lines` changes — zero String.split during draw
     val parsedLines = remember(lines) { MapViewportMath.parseLines(lines) }
     val hasPersistedDxf = remember(lines) { lines.any { it.name.startsWith("DXF_") } }
 
@@ -96,50 +98,48 @@ fun SurveyCanvas(
         }
     }
 
-    val centerWgs = remember(anchor, panOffset, scalePxPerMeter, crs) {
-        if (crs != null && (anchor.north != 0.0 || anchor.east != 0.0)) {
+    // Debounced tile fetcher: pauses disk/HTTP decodes while fingers are actively zooming/panning
+    LaunchedEffect(basemap, anchor, crs, density) {
+        if (basemap == BasemapLayer.OFFLINE_GRID || crs == null || (anchor.north == 0.0 && anchor.east == 0.0)) {
+            return@LaunchedEffect
+        }
+        snapshotFlow {
+            Triple(scalePxPerMeter, panOffset, canvasWidthPx to canvasHeightPx)
+        }.collectLatest { (scale, pan, dims) ->
+            delay(110L)
             val centerGrid = GridCoord(
-                anchor.north + (panOffset.y / scalePxPerMeter),
-                anchor.east - (panOffset.x / scalePxPerMeter),
+                anchor.north + (pan.y / scale),
+                anchor.east - (pan.x / scale),
                 anchor.elev
             )
-            runCatching { GeodesyEngine.gridToWgs84(centerGrid, crs) }.getOrNull()
+            val wgs = runCatching { GeodesyEngine.gridToWgs84(centerGrid, crs) }.getOrNull()
                 ?.takeIf { it.latDeg in -85.0..85.0 && it.lonDeg in -180.0..180.0 }
-        } else null
-    }
-
-    val tilePlan = remember(basemap, centerWgs, scalePxPerMeter, canvasWidthPx, canvasHeightPx, density) {
-        if (basemap != BasemapLayer.OFFLINE_GRID && centerWgs != null) {
-            MapViewportMath.computeTileGridPlan(
-                latDeg = centerWgs.latDeg,
-                lonDeg = centerWgs.lonDeg,
-                scalePxPerMeter = scalePxPerMeter,
-                widthPx = canvasWidthPx,
-                heightPx = canvasHeightPx,
+                ?: return@collectLatest
+            val plan = MapViewportMath.computeTileGridPlan(
+                latDeg = wgs.latDeg,
+                lonDeg = wgs.lonDeg,
+                scalePxPerMeter = scale,
+                widthPx = dims.first,
+                heightPx = dims.second,
                 density = density
             )
-        } else null
-    }
-
-    // Fetch missing visible tiles OUTSIDE the draw pass; cancels stale requests automatically on pan/zoom
-    LaunchedEffect(basemap, tilePlan?.zoom, tilePlan?.txMin, tilePlan?.txMax, tilePlan?.tyMin, tilePlan?.tyMax) {
-        val plan = tilePlan ?: return@LaunchedEffect
-        val missing = buildList {
-            for (tx in plan.txMin..plan.txMax) {
-                for (ty in plan.tyMin..plan.tyMax) {
-                    if (TileCacheManager.getMemory(basemap, plan.zoom, tx, ty) == null) {
-                        add(tx to ty)
+            val missing = buildList {
+                for (tx in plan.txMin..plan.txMax) {
+                    for (ty in plan.tyMin..plan.tyMax) {
+                        if (TileCacheManager.getMemory(basemap, plan.zoom, tx, ty) == null) {
+                            add(tx to ty)
+                        }
                     }
                 }
             }
-        }
-        if (missing.isEmpty()) return@LaunchedEffect
-        coroutineScope {
-            missing.chunked(6).forEach { batch ->
-                val loadedAny = batch.map { (tx, ty) ->
-                    async { TileCacheManager.loadTile(ctx, basemap, plan.zoom, tx, ty) != null }
-                }.awaitAll().any { it }
-                if (loadedAny) tileVersion++
+            if (missing.isEmpty()) return@collectLatest
+            coroutineScope {
+                missing.chunked(6).forEach { batch ->
+                    val loadedAny = batch.map { (tx, ty) ->
+                        async { TileCacheManager.loadTile(ctx, basemap, plan.zoom, tx, ty) != null }
+                    }.awaitAll().any { it }
+                    if (loadedAny) tileVersion++
+                }
             }
         }
     }
@@ -155,60 +155,107 @@ fun SurveyCanvas(
             }
             .background(Color(0xFFF1F5F9))
             .pointerInput(Unit) {
-                detectTransformGestures { _, pan, zoom, _ ->
-                    scalePxPerMeter = (scalePxPerMeter * zoom).coerceIn(0.05f, 250f)
-                    panOffset += pan
+                detectTransformGestures { centroid, pan, zoom, _ ->
+                    val oldScale = scalePxPerMeter
+                    val newScale = (oldScale * zoom).coerceIn(0.05f, 250f)
+                    val ratio = newScale / oldScale
+                    val cx0 = canvasWidthPx / 2f
+                    val cy0 = canvasHeightPx / 2f
+                    panOffset = Offset(
+                        x = (panOffset.x + cx0 - centroid.x) * ratio - (cx0 - centroid.x) + pan.x,
+                        y = (panOffset.y + cy0 - centroid.y) * ratio - (cy0 - centroid.y) + pan.y
+                    )
+                    scalePxPerMeter = newScale
                 }
             }
     ) {
         Canvas(modifier = Modifier.fillMaxSize().clipToBounds()) {
+            // Read zoom/pan/tileVersion ONLY in Draw phase -> zero Compose recomposition during pinch-zoom
             @Suppress("UNUSED_VARIABLE")
             val v = tileVersion
+            val curScale = scalePxPerMeter
+            val curPan = panOffset
 
-            val cx = size.width / 2f + panOffset.x
-            val cy = size.height / 2f + panOffset.y
+            val cx = size.width / 2f + curPan.x
+            val cy = size.height / 2f + curPan.y
             fun toScreen(g: GridCoord): Offset {
-                val dx = ((g.east - anchor.east) * scalePxPerMeter).toFloat()
-                val dy = -((g.north - anchor.north) * scalePxPerMeter).toFloat()
+                val dx = ((g.east - anchor.east) * curScale).toFloat()
+                val dy = -((g.north - anchor.north) * curScale).toFloat()
                 return Offset(cx + dx, cy + dy)
             }
 
             // Visible world bounds for O(1) parcel/point viewport culling
-            val halfWorldE = (size.width / 2.0 + 40.0) / scalePxPerMeter.toDouble()
-            val halfWorldN = (size.height / 2.0 + 40.0) / scalePxPerMeter.toDouble()
-            val centerWorldE = anchor.east - (panOffset.x / scalePxPerMeter.toDouble())
-            val centerWorldN = anchor.north + (panOffset.y / scalePxPerMeter.toDouble())
+            val halfWorldE = (size.width / 2.0 + 40.0) / curScale.toDouble()
+            val halfWorldN = (size.height / 2.0 + 40.0) / curScale.toDouble()
+            val centerWorldE = anchor.east - (curPan.x / curScale.toDouble())
+            val centerWorldN = anchor.north + (curPan.y / curScale.toDouble())
             val visMinN = centerWorldN - halfWorldN
             val visMaxN = centerWorldN + halfWorldN
             val visMinE = centerWorldE - halfWorldE
             val visMaxE = centerWorldE + halfWorldE
 
-            // Online/Cached Basemap Tiles (pure synchronous draw from memory cache)
-            if (tilePlan != null) {
-                val screenMidX = size.width / 2.0
-                val screenMidY = size.height / 2.0
-                for (tx in tilePlan.txMin..tilePlan.txMax) {
-                    for (ty in tilePlan.tyMin..tilePlan.tyMax) {
-                        val bmp = TileCacheManager.getMemory(basemap, tilePlan.zoom, tx, ty) ?: continue
-                        val left = (screenMidX + (tx - tilePlan.txCenter) * tilePlan.tilePx).roundToInt()
-                        val top = (screenMidY + (ty - tilePlan.tyCenter) * tilePlan.tilePx).roundToInt()
-                        val right = (screenMidX + (tx + 1 - tilePlan.txCenter) * tilePlan.tilePx).roundToInt()
-                        val bottom = (screenMidY + (ty + 1 - tilePlan.tyCenter) * tilePlan.tilePx).roundToInt()
-                        val w = (right - left).coerceAtLeast(1)
-                        val h = (bottom - top).coerceAtLeast(1)
-                        if (right < 0 || left > size.width || bottom < 0 || top > size.height) continue
-                        drawImage(
-                            image = bmp,
-                            dstOffset = IntOffset(left, top),
-                            dstSize = IntSize(w, h)
-                        )
+            // Basemap tiles with instant parent-tile (z-1/z-2) fallback during pinch-zoom
+            if (basemap != BasemapLayer.OFFLINE_GRID && crs != null && (anchor.north != 0.0 || anchor.east != 0.0)) {
+                val centerWgs = runCatching {
+                    GeodesyEngine.gridToWgs84(GridCoord(centerWorldN, centerWorldE, anchor.elev), crs)
+                }.getOrNull()?.takeIf { it.latDeg in -85.0..85.0 && it.lonDeg in -180.0..180.0 }
+
+                if (centerWgs != null) {
+                    val plan = MapViewportMath.computeTileGridPlan(
+                        latDeg = centerWgs.latDeg,
+                        lonDeg = centerWgs.lonDeg,
+                        scalePxPerMeter = curScale,
+                        widthPx = size.width,
+                        heightPx = size.height,
+                        density = density
+                    )
+                    val screenMidX = size.width / 2.0
+                    val screenMidY = size.height / 2.0
+                    for (tx in plan.txMin..plan.txMax) {
+                        for (ty in plan.tyMin..plan.tyMax) {
+                            val left = (screenMidX + (tx - plan.txCenter) * plan.tilePx).roundToInt()
+                            val top = (screenMidY + (ty - plan.tyCenter) * plan.tilePx).roundToInt()
+                            val right = (screenMidX + (tx + 1 - plan.txCenter) * plan.tilePx).roundToInt()
+                            val bottom = (screenMidY + (ty + 1 - plan.tyCenter) * plan.tilePx).roundToInt()
+                            val w = (right - left).coerceAtLeast(1)
+                            val h = (bottom - top).coerceAtLeast(1)
+                            if (right < 0 || left > size.width || bottom < 0 || top > size.height) continue
+
+                            val bmp = TileCacheManager.getMemory(basemap, plan.zoom, tx, ty)
+                            if (bmp != null) {
+                                drawImage(
+                                    image = bmp,
+                                    dstOffset = IntOffset(left, top),
+                                    dstSize = IntSize(w, h)
+                                )
+                            } else {
+                                // Smooth fallback to cached parent zoom tile while new zoom loads
+                                for (deltaZ in 1..2) {
+                                    val probeCrop = MapViewportMath.parentTileCrop(plan.zoom, tx, ty, deltaZ, 256) ?: continue
+                                    val parentBmp = TileCacheManager.getMemory(basemap, probeCrop.parentZ, probeCrop.parentTx, probeCrop.parentTy)
+                                    if (parentBmp != null) {
+                                        val exactCrop = if (parentBmp.width == 256) probeCrop else {
+                                            MapViewportMath.parentTileCrop(plan.zoom, tx, ty, deltaZ, parentBmp.width) ?: break
+                                        }
+                                        drawImage(
+                                            image = parentBmp,
+                                            srcOffset = IntOffset(exactCrop.srcX, exactCrop.srcY),
+                                            srcSize = IntSize(exactCrop.srcSize, exactCrop.srcSize),
+                                            dstOffset = IntOffset(left, top),
+                                            dstSize = IntSize(w, h)
+                                        )
+                                        break
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
 
             // Metric offline coordinate grid
             val gridColor = if (basemap == BasemapLayer.OFFLINE_GRID) Color(0xFFCBD5E1) else Color.White.copy(alpha = 0.22f)
-            val stepPx = (25f * scalePxPerMeter).coerceIn(40f, 160f)
+            val stepPx = (25f * curScale).coerceIn(40f, 160f)
             var gx = cx % stepPx
             while (gx < size.width) {
                 drawLine(gridColor, Offset(gx, 0f), Offset(gx, size.height), 1f)
@@ -220,7 +267,7 @@ fun SurveyCanvas(
                 gy += stepPx
             }
 
-            // DXF vector underlay (skip polylines/lines if already persisted to project lines to prevent 2x redraw)
+            // DXF vector underlay (skip when already persisted to project lines)
             if (dxfOverlay != null && !hasPersistedDxf) {
                 val dxfColor = if (basemap == BasemapLayer.OFFLINE_GRID) Color(0xFF475569) else Color(0xFFFDE047)
                 dxfOverlay.lines.forEach { l ->
@@ -230,17 +277,19 @@ fun SurveyCanvas(
                         drawLine(dxfColor, toScreen(l.start), toScreen(l.end), 2f)
                     }
                 }
+                reusablePath.reset()
+                var hasDxfPoly = false
                 dxfOverlay.polylines.forEach { pl ->
                     if (pl.vertices.size >= 2) {
-                        reusablePath.reset()
+                        hasDxfPoly = true
                         pl.vertices.forEachIndexed { idx, p ->
                             val pt = toScreen(p)
                             if (idx == 0) reusablePath.moveTo(pt.x, pt.y) else reusablePath.lineTo(pt.x, pt.y)
                         }
                         if (pl.closed) reusablePath.close()
-                        drawPath(reusablePath, dxfColor, style = Stroke(2.2f))
                     }
                 }
+                if (hasDxfPoly) drawPath(reusablePath, dxfColor, style = Stroke(2.2f))
                 dxfOverlay.points.forEach { p ->
                     if (p.north in visMinN..visMaxN && p.east in visMinE..visMaxE) {
                         drawCircle(dxfColor, 4.5f, toScreen(GridCoord(p.north, p.east, p.elev)))
@@ -248,17 +297,31 @@ fun SurveyCanvas(
                 }
             }
 
-            // Project Lines/Arcs (pre-parsed + viewport-culled + zero per-frame Path allocation)
+            // Project Lines/Arcs: single batched GPU drawPath + 1.5px screen-space vertex LOD decimation
             val lineColor = if (basemap == BasemapLayer.OFFLINE_GRID) TerraFixColors.PrimaryTealDark else Color(0xFF2DD4BF)
+            reusablePath.reset()
+            var hasVisibleLines = false
             for (pl in parsedLines) {
                 if (!pl.intersects(visMinN, visMaxN, visMinE, visMaxE)) continue
-                reusablePath.reset()
                 val verts = pl.vertices
-                for (idx in verts.indices) {
+                val lastIdx = verts.lastIndex
+                if (lastIdx < 1) continue
+                hasVisibleLines = true
+                val firstPt = toScreen(verts[0])
+                reusablePath.moveTo(firstPt.x, firstPt.y)
+                var prevX = firstPt.x
+                var prevY = firstPt.y
+                for (idx in 1..lastIdx) {
                     val pt = toScreen(verts[idx])
-                    if (idx == 0) reusablePath.moveTo(pt.x, pt.y) else reusablePath.lineTo(pt.x, pt.y)
+                    if (idx == lastIdx || abs(pt.x - prevX) + abs(pt.y - prevY) >= 1.5f) {
+                        reusablePath.lineTo(pt.x, pt.y)
+                        prevX = pt.x
+                        prevY = pt.y
+                    }
                 }
                 if (pl.isClosed) reusablePath.close()
+            }
+            if (hasVisibleLines) {
                 drawPath(reusablePath, lineColor, style = Stroke(3.0f))
             }
 

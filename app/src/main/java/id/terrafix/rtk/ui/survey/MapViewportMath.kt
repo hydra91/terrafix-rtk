@@ -44,10 +44,37 @@ data class TileGridPlan(
         get() = if (txMax < txMin || tyMax < tyMin) 0 else (txMax - txMin + 1) * (tyMax - tyMin + 1)
 }
 
+data class ParentTileCrop(
+    val parentZ: Int,
+    val parentTx: Int,
+    val parentTy: Int,
+    val srcX: Int,
+    val srcY: Int,
+    val srcSize: Int
+)
+
 object MapViewportMath {
 
     private const val EARTH_CIRCUMFERENCE_M = 40075016.68557849
     private const val MAX_TILES_PER_VIEWPORT = 48
+
+    fun parentTileCrop(z: Int, tx: Int, ty: Int, deltaZ: Int, tileSizePx: Int = 256): ParentTileCrop? {
+        if (deltaZ <= 0 || z - deltaZ < 0) return null
+        val scale = 1 shl deltaZ
+        val srcSize = (tileSizePx / scale).coerceAtLeast(1)
+        val parentTx = tx shr deltaZ
+        val parentTy = ty shr deltaZ
+        val subX = tx and (scale - 1)
+        val subY = ty and (scale - 1)
+        return ParentTileCrop(
+            parentZ = z - deltaZ,
+            parentTx = parentTx,
+            parentTy = parentTy,
+            srcX = subX * srcSize,
+            srcY = subY * srcSize,
+            srcSize = srcSize
+        )
+    }
 
     fun latLonToTileDouble(latDeg: Double, lonDeg: Double, zoom: Int): Pair<Double, Double> {
         val n = (1 shl zoom).toDouble()

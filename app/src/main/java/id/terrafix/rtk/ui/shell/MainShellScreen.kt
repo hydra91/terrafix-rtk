@@ -55,14 +55,19 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import id.terrafix.rtk.AppContainer
+import id.terrafix.rtk.BuildConfig
 import id.terrafix.rtk.core.gnss.FixQuality
 import id.terrafix.rtk.core.gnss.GnssFixState
 import id.terrafix.rtk.core.license.LicenseManager
 import id.terrafix.rtk.core.license.LicenseStatus
+import id.terrafix.rtk.core.update.AppUpdater
+import id.terrafix.rtk.core.update.ReleaseInfo
+import id.terrafix.rtk.core.update.UpdateCheckOutcome
 import id.terrafix.rtk.ui.config.*
 import id.terrafix.rtk.ui.project.*
 import id.terrafix.rtk.ui.survey.*
 import id.terrafix.rtk.ui.theme.*
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -136,6 +141,86 @@ fun MainShellScreen(container: AppContainer) {
             title = { Text("Peringatan Base Berubah!") },
             text = { Text(msg) },
             confirmButton = { TextButton(onClick = { baseAlertMsg = null }) { Text("OK") } }
+        )
+    }
+
+    // Automatic startup update check popup (informs user whether a newer GitHub release is available)
+    var startupUpdateRelease by remember { mutableStateOf<ReleaseInfo?>(null) }
+    var startupUpToDateBanner by remember { mutableStateOf<String?>(null) }
+    var startupDownloading by remember { mutableStateOf(false) }
+    var startupDownloadProgress by remember { mutableStateOf(0) }
+    var startupDownloadError by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) {
+        val repo = settings.githubRepo.ifBlank { "hydra91/terrafix-rtk" }
+        AppUpdater.checkLatestRelease(repo).onSuccess { rel ->
+            when (val outcome = AppUpdater.evaluateUpdate(rel, BuildConfig.VERSION_NAME)) {
+                is UpdateCheckOutcome.UpdateAvailable -> startupUpdateRelease = outcome.release
+                is UpdateCheckOutcome.UpToDate -> {
+                    startupUpToDateBanner = "TerraFix v${BuildConfig.VERSION_NAME} sudah versi terbaru (${outcome.latestTag})"
+                    delay(4000L)
+                    startupUpToDateBanner = null
+                }
+            }
+        }
+    }
+
+    startupUpdateRelease?.let { rel ->
+        AlertDialog(
+            onDismissRequest = { if (!startupDownloading) startupUpdateRelease = null },
+            icon = { Icon(Icons.Default.SystemUpdate, contentDescription = null, tint = TerraFixColors.PrimaryTeal) },
+            title = { Text("Pembaruan Tersedia (${rel.tagName})", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Versi terpasang: v${BuildConfig.VERSION_NAME} → Terbaru: ${rel.tagName}",
+                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    HorizontalDivider()
+                    Text(
+                        rel.releaseNotes.ifBlank { "• Perbaikan stabilitas, performa peta, dan fitur terbaru." },
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    if (startupDownloading) {
+                        LinearProgressIndicator(
+                            progress = { startupDownloadProgress / 100f },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Text("Mengunduh pembaruan... $startupDownloadProgress%", fontSize = 12.sp)
+                    }
+                    startupDownloadError?.let { err ->
+                        Text(err, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !startupDownloading,
+                    onClick = {
+                        scope.launch {
+                            startupDownloading = true
+                            startupDownloadProgress = 0
+                            startupDownloadError = null
+                            AppUpdater.downloadApk(ctx, rel.apkDownloadUrl) { p -> startupDownloadProgress = p }
+                                .onSuccess { file ->
+                                    startupDownloading = false
+                                    startupUpdateRelease = null
+                                    AppUpdater.launchInstallIntent(ctx, file)
+                                }
+                                .onFailure { err ->
+                                    startupDownloading = false
+                                    startupDownloadError = "Gagal unduh: ${err.message}"
+                                }
+                        }
+                    }
+                ) { Text(if (startupDownloading) "Mengunduh..." else "Unduh & Update") }
+            },
+            dismissButton = {
+                TextButton(enabled = !startupDownloading, onClick = { startupUpdateRelease = null }) {
+                    Text("Nanti Saja")
+                }
+            }
         )
     }
 
@@ -241,6 +326,27 @@ fun MainShellScreen(container: AppContainer) {
                                     fix = fix,
                                     modifier = Modifier.fillMaxSize()
                                 )
+                            }
+                            startupUpToDateBanner?.let { banner ->
+                                Surface(
+                                    shape = RoundedCornerShape(99.dp),
+                                    color = Color(0xEE0F172A),
+                                    border = BorderStroke(1.dp, TerraFixColors.FixGreen.copy(alpha = 0.7f)),
+                                    shadowElevation = 6.dp,
+                                    modifier = Modifier
+                                        .align(Alignment.TopCenter)
+                                        .padding(top = 10.dp, start = 16.dp, end = 16.dp)
+                                        .clickable { startupUpToDateBanner = null }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(Icons.Default.CheckCircle, contentDescription = null, tint = TerraFixColors.FixGreen, modifier = Modifier.size(16.dp))
+                                        Text(banner, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                    }
+                                }
                             }
                         }
                     }
@@ -1205,6 +1311,7 @@ private fun buildTabTiles(tab: MainTab, s: AppStrings, push: (Screen) -> Unit): 
             MenuTile(s.mControlSurvey, "Rata-rata epoch kontrol BM", "BM", Icons.Default.ChangeHistory, teal) { push(Screen.ControlVerifiedSurvey(isVerified = false)) },
             MenuTile(s.mVerifiedSurvey, "Ukur ulang cek toleransi", "QC", Icons.Default.Verified, teal) { push(Screen.ControlVerifiedSurvey(isVerified = true)) },
             MenuTile(s.mPointStakeout, "Pematokan titik target", "STAKE", Icons.Default.Flag, amber) { push(Screen.PointStakeout()) },
+            MenuTile(s.mPoints, "Daftar & cek koordinat titik", "LIST", Icons.Default.ScatterPlot, teal) { push(Screen.Points) },
             MenuTile(s.mLineArcStakeout, "Pematokan garis & busur", "LINE", Icons.Default.LinearScale, amber) { push(Screen.LineArcStakeout()) },
             MenuTile(s.mSurfaceStakeout, "Cut / Fill permukaan TIN", "CUT", Icons.Default.Landscape, amber) { push(Screen.SurfacesScreen(isStakeout = true)) },
             MenuTile(s.mAreaSurvey, "Ukur luas & keliling bidang", "LUAS", Icons.Default.CropSquare, teal) { push(Screen.AreaSurvey) },

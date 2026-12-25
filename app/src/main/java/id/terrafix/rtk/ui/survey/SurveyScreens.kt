@@ -600,13 +600,33 @@ fun AreaSurveyScreen(container: AppContainer, onBack: () -> Unit) {
 fun PointStakeoutScreen(container: AppContainer, initialPointId: Long?, onBack: () -> Unit) {
     val proj by container.activeProject.collectAsState()
     val points by remember(proj?.id) { container.projectRepo.observePoints(proj?.id ?: 1L) }.collectAsState(emptyList())
+    val lines by remember(proj?.id) { container.projectRepo.observeLines(proj?.id ?: 1L) }.collectAsState(emptyList())
     val fix by container.gnss.fixState.collectAsState()
     val crs by container.activeCrs.collectAsState()
     val scope = rememberCoroutineScope()
-    var targetId by remember(initialPointId, points) { mutableStateOf(initialPointId ?: points.firstOrNull()?.id) }
-    val target = points.firstOrNull { it.id == targetId }
+    var targetId by remember(initialPointId, proj?.id) { mutableStateOf(initialPointId) }
+    LaunchedEffect(points, initialPointId) {
+        if (targetId == null || points.none { it.id == targetId }) {
+            targetId = initialPointId?.takeIf { id -> points.any { it.id == id } } ?: points.firstOrNull()?.id
+        }
+    }
+    val targetIdx = points.indexOfFirst { it.id == targetId }
+    val target = points.getOrNull(targetIdx)
     val liveGrid = if (fix.connected) container.computeLiveGrid(fix) else GridCoord(0.0, 0.0, 0.0)
     var msg by remember { mutableStateOf("") }
+    var showPointListDialog by remember { mutableStateOf(false) }
+    var pointSearch by remember { mutableStateOf("") }
+
+    val targetCoord = target?.let { GridCoord(it.north, it.east, it.elev) }
+    val targetWgs = remember(targetCoord, crs) {
+        targetCoord?.let { runCatching { GeodesyEngine.gridToWgs84(it, crs) }.getOrNull() }
+    }
+    val targetCrsWarn = remember(targetCoord, crs) {
+        targetCoord?.let { MapViewportMath.diagnoseCrsMismatch(it, crs) }
+    }
+    val stakeFocus = remember(target?.id) {
+        targetCoord?.let { MapFocusRequest(center = it, spanMeters = 45.0, label = target?.name.orEmpty(), seq = target?.id ?: 0L) }
+    }
 
     val delta = remember(liveGrid, target) {
         if (target != null && fix.connected) {
@@ -618,29 +638,90 @@ fun PointStakeoutScreen(container: AppContainer, initialPointId: Long?, onBack: 
     }
 
     SubScreenScaffold("Stakeout Titik", onBack) {
-        if (points.isEmpty()) {
-            Text("Belum ada titik target. Tambahkan titik dulu di Proyek -> Daftar Titik.")
-        } else {
-            val haptic = LocalHapticFeedback.current
+        // Active project context & point list launcher
+        Card(Modifier.fillMaxWidth()) {
             Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                points.take(15).forEach { p ->
-                    FilterChip(p.id == targetId, { targetId = p.id }, label = { Text(p.name) })
+                Column(Modifier.weight(1f)) {
+                    Text("Proyek Aktif: ${proj?.name ?: "Proyek_Default"}", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Text("CRS: ${crs.id} • ${points.size} titik tersedia", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                OutlinedButton(
+                    onClick = { showPointListDialog = true },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                ) {
+                    Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Pilih / Cek Titik", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
             }
-            if (target != null) {
+        }
+
+        if (points.isEmpty()) {
+            Text("Belum ada titik di proyek aktif (${proj?.name ?: "-"}). Tambahkan titik dulu di Proyek -> Daftar Titik atau Impor CSV/DXF.")
+        } else {
+            val haptic = LocalHapticFeedback.current
+            // Prev / Select Target / Next bar for active project points
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedButton(
+                    enabled = targetIdx > 0,
+                    onClick = { targetId = points[targetIdx - 1].id },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                ) { Text("◀") }
+                Button(
+                    onClick = { showPointListDialog = true },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        if (target != null) "Target: ${target.name} (${targetIdx + 1}/${points.size})" else "Pilih Titik Target",
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                }
+                OutlinedButton(
+                    enabled = targetIdx in 0 until points.lastIndex,
+                    onClick = { targetId = points[targetIdx + 1].id },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                ) { Text("▶") }
+            }
+
+            if (target != null && targetCoord != null) {
+                if (targetCrsWarn != null) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = Color(0xF078350F),
+                        border = BorderStroke(1.dp, Color(0xFFF59E0B)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            "⚠ $targetCrsWarn",
+                            color = Color(0xFFFEF3C7),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
+                }
                 SurveyCanvas(
-                    points = points, lines = emptyList(), liveGrid = if (fix.connected) liveGrid else null,
-                    stakeTarget = GridCoord(target.north, target.east, target.elev),
+                    points = points,
+                    lines = lines,
+                    liveGrid = if (fix.connected) liveGrid else null,
+                    stakeTarget = targetCoord,
+                    focusRequest = if (!fix.connected) stakeFocus else null,
                     crs = crs,
                     basemap = BasemapLayer.ESRI_SATELLITE,
-                    modifier = Modifier.fillMaxWidth().height(200.dp).clip(RoundedCornerShape(16.dp))
+                    modifier = Modifier.fillMaxWidth().height(210.dp).clip(RoundedCornerShape(16.dp))
                 )
                 // Bullseye Radar
-                Box(Modifier.fillMaxWidth().height(140.dp), contentAlignment = Alignment.Center) {
-                    Canvas(Modifier.size(130.dp)) {
+                Box(Modifier.fillMaxWidth().height(132.dp), contentAlignment = Alignment.Center) {
+                    Canvas(Modifier.size(124.dp)) {
                         val r = size.minDimension / 2f - 4f
                         drawCircle(TerraFixColors.PrimaryTeal.copy(alpha = 0.25f), r, style = Stroke(2f))
                         drawCircle(TerraFixColors.PrimaryTeal.copy(alpha = 0.5f), r * 0.5f, style = Stroke(2f))
@@ -655,14 +736,27 @@ fun PointStakeoutScreen(container: AppContainer, initialPointId: Long?, onBack: 
                     }
                 }
                 Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(12.dp)) {
-                        Text("Target: ${target.name}", fontWeight = FontWeight.Bold)
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("Target: ${target.name}  [${target.code.ifEmpty { target.pointType }} • ${target.fixQuality}]", fontWeight = FontWeight.Bold)
+                        Text(
+                            String.format(Locale.US, "N: %.3f  E: %.3f  Z: %.3f", target.north, target.east, target.elev),
+                            style = CoordMonoStyle,
+                            fontSize = 12.sp
+                        )
+                        targetWgs?.let { w ->
+                            Text(
+                                String.format(Locale.US, "WGS84: %.6f°, %.6f°", w.latDeg, w.lonDeg),
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        HorizontalDivider(Modifier.padding(vertical = 4.dp))
                         if (delta != null) {
                             Text(String.format(Locale.US, "Jarak: %.3f m  |  Azimuth: %.1f°", delta.horizontalDist, delta.azimuthToTargetDeg), style = CoordMonoStyle, color = if (delta.horizontalDist <= 0.05) TerraFixColors.FixGreen else TerraFixColors.AccentAmber)
                             Text(String.format(Locale.US, "ΔN: %+.3fm (%s)  |  ΔE: %+.3fm (%s)", delta.deltaN, if (delta.deltaN >= 0) "Utara" else "Selatan", delta.deltaE, if (delta.deltaE >= 0) "Timur" else "Barat"))
                             Text(String.format(Locale.US, "Cut/Fill ΔZ: %+.3fm (%s)", delta.cutFillZ, if (delta.cutFillZ >= 0) "Timbun/Fill" else "Gali/Cut"))
                         } else {
-                            Text("Hubungkan alat / Simulator untuk panduan real-time.")
+                            Text("Hubungkan alat / Simulator untuk panduan real-time.", fontSize = 12.sp)
                         }
                     }
                 }
@@ -676,6 +770,90 @@ fun PointStakeoutScreen(container: AppContainer, initialPointId: Long?, onBack: 
             }
         }
         if (msg.isNotEmpty()) Text(msg, color = MaterialTheme.colorScheme.primary)
+    }
+
+    if (showPointListDialog) {
+        val matchedPoints = remember(points, pointSearch) {
+            points.filter {
+                pointSearch.isBlank() ||
+                    it.name.contains(pointSearch, true) ||
+                    it.code.contains(pointSearch, true) ||
+                    it.fixQuality.contains(pointSearch, true)
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { showPointListDialog = false },
+            title = {
+                Column {
+                    Text("Daftar Titik Proyek (${points.size})", fontWeight = FontWeight.Bold)
+                    Text("${proj?.name ?: "-"} • CRS: ${crs.id}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = pointSearch,
+                        onValueChange = { pointSearch = it },
+                        label = { Text("Cari nama titik / kode...") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (matchedPoints.isEmpty()) {
+                        Text("Tidak ada titik yang cocok di proyek ini.", style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.heightIn(max = 340.dp).fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            items(matchedPoints, key = { it.id }) { p ->
+                                val isSel = p.id == targetId
+                                val g = GridCoord(p.north, p.east, p.elev)
+                                val wgs = remember(p.id, p.north, p.east, crs.id) {
+                                    runCatching { GeodesyEngine.gridToWgs84(g, crs) }.getOrNull()
+                                }
+                                val dist = if (fix.connected) formatDistAndDir(liveGrid, g) else ""
+                                Card(
+                                    colors = CardDefaults.cardColors(
+                                        containerColor = if (isSel) TerraFixColors.PrimaryTeal.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surface
+                                    ),
+                                    border = if (isSel) BorderStroke(1.dp, TerraFixColors.PrimaryTeal) else null,
+                                    modifier = Modifier.fillMaxWidth().clickable {
+                                        targetId = p.id
+                                        showPointListDialog = false
+                                    }
+                                ) {
+                                    Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(
+                                                "${p.name} [${p.code.ifEmpty { p.pointType }} • ${p.fixQuality}]" + if (isSel) " ✓" else "",
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 13.sp,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            if (dist.isNotEmpty()) {
+                                                Text(dist, fontSize = 10.sp, color = TerraFixColors.PrimaryTeal, fontWeight = FontWeight.SemiBold)
+                                            }
+                                        }
+                                        Text(
+                                            String.format(Locale.US, "N: %.3f  E: %.3f  Z: %.3f", p.north, p.east, p.elev),
+                                            style = CoordMonoStyle,
+                                            fontSize = 11.sp
+                                        )
+                                        wgs?.let { w ->
+                                            Text(
+                                                String.format(Locale.US, "WGS84: %.6f°, %.6f°", w.latDeg, w.lonDeg),
+                                                fontSize = 10.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showPointListDialog = false }) { Text("Tutup") } }
+        )
     }
 }
 

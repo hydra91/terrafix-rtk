@@ -141,4 +141,27 @@ class MapViewportAndDxfPerfTest {
         assertEquals(564030.0, doc.polylines[0].vertices[2].north, 1e-4)
         assertEquals(225020.0, doc.polylines[0].vertices[2].east, 1e-4)
     }
+
+    @Test
+    fun parentTileCropComputesExactQuadrantForZoomFallback() {
+        // Tile (z=17, tx=108545, ty=68813) sits in bottom-right quadrant of (z=16, tx=54272, ty=34406)
+        val crop1 = MapViewportMath.parentTileCrop(z = 17, tx = 108545, ty = 68813, deltaZ = 1, tileSizePx = 256)
+        assertNotNull(crop1)
+        assertEquals(16, crop1!!.parentZ)
+        assertEquals(54272, crop1.parentTx)
+        assertEquals(34406, crop1.parentTy)
+        assertEquals(128, crop1.srcX)
+        assertEquals(128, crop1.srcY)
+        assertEquals(128, crop1.srcSize)
+
+        // 2 levels up (deltaZ=2 -> 64px quadrant)
+        val crop2 = MapViewportMath.parentTileCrop(z = 17, tx = 108545, ty = 68813, deltaZ = 2, tileSizePx = 256)
+        assertNotNull(crop2)
+        assertEquals(15, crop2!!.parentZ)
+        assertEquals(27136, crop2.parentTx)
+        assertEquals(17203, crop2.parentTy)
+        assertEquals(64, crop2.srcX)
+        assertEquals(64, crop2.srcY)
+        assertEquals(64, crop2.srcSize)
+    }
 }

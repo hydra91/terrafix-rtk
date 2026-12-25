@@ -157,6 +157,11 @@ fun MapSurveyScreen(container: AppContainer, onBack: () -> Unit) {
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    FilterChip(
+                        selected = !s.requireFixedOnly,
+                        onClick = { scope.launch { container.settingsRepo.update { it.copy(requireFixedOnly = !it.requireFixedOnly) } } },
+                        label = { Text(if (s.requireFixedOnly) "Mode: Wajib FIXED" else "Mode: Boleh FLOAT/SINGLE", fontSize = 11.sp) }
+                    )
                     BasemapLayer.entries.forEach { layer ->
                         FilterChip(
                             selected = basemap == layer,
@@ -211,6 +216,19 @@ fun PointSurveyScreen(container: AppContainer, onBack: () -> Unit) {
         OutlinedTextField(code, { code = it }, label = { Text("Kode Fitur") }, modifier = Modifier.fillMaxWidth())
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             codes.take(5).forEach { c -> FilterChip(code == c.code, { code = c.code }, label = { Text(c.code) }) }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Text(
+                if (s.requireFixedOnly) "Syarat Rekam: Wajib RTK FIXED" else "Syarat Rekam: Izinkan FLOAT / SINGLE",
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.weight(1f)
+            )
+            Switch(
+                checked = !s.requireFixedOnly,
+                onCheckedChange = { allowFloat ->
+                    scope.launch { container.settingsRepo.update { it.copy(requireFixedOnly = !allowFloat) } }
+                }
+            )
         }
         Button(
             onClick = {

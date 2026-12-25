@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -64,6 +65,7 @@ fun SurveyCanvas(
 
     Box(
         modifier = modifier
+            .clipToBounds()
             .background(Color(0xFFF1F5F9))
             .pointerInput(Unit) {
                 detectTransformGestures { _, pan, zoom, _ ->
@@ -72,7 +74,7 @@ fun SurveyCanvas(
                 }
             }
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
+        Canvas(modifier = Modifier.fillMaxSize().clipToBounds()) {
             // Read tileVersion so newly fetched tiles trigger redraw
             @Suppress("UNUSED_VARIABLE")
             val v = tileVersion
@@ -85,7 +87,7 @@ fun SurveyCanvas(
                 return Offset(cx + dx, cy + dy)
             }
 
-            // Online/Cached Basemap Tiles (Esri Satellite / Google Hybrid / Google Maps / OSM)
+            // Online/Cached Basemap Tiles (pixel-exact Web Mercator grid, zero seams/stair-stepping)
             if (basemap != BasemapLayer.OFFLINE_GRID && anchorWgs != null && crs != null) {
                 val cosLat = cos(Math.toRadians(anchorWgs.latDeg)).coerceAtLeast(0.1)
                 val targetMetersPerPx = 1.0 / scalePxPerMeter.toDouble()
@@ -99,29 +101,35 @@ fun SurveyCanvas(
                     anchor.elev
                 )
                 val centerWgs = runCatching { GeodesyEngine.gridToWgs84(centerGrid, crs) }.getOrNull() ?: anchorWgs
+                val centerCosLat = cos(Math.toRadians(centerWgs.latDeg)).coerceAtLeast(0.1)
+                val metersPerTile = (40075016.68557849 * centerCosLat) / (1 shl z).toDouble()
+                val tilePx = (metersPerTile * scalePxPerMeter.toDouble()).coerceAtLeast(16.0)
+
                 val (txCenter, tyCenter) = TileCacheManager.latLonToTileDouble(centerWgs.latDeg, centerWgs.lonDeg, z)
+                val halfCols = ceil((size.width / 2.0) / tilePx).toInt() + 1
+                val halfRows = ceil((size.height / 2.0) / tilePx).toInt() + 1
                 val tx0 = floor(txCenter).toInt()
                 val ty0 = floor(tyCenter).toInt()
+                val screenMidX = size.width / 2.0
+                val screenMidY = size.height / 2.0
 
-                for (tx in (tx0 - 2)..(tx0 + 2)) {
-                    for (ty in (ty0 - 2)..(ty0 + 2)) {
+                for (tx in (tx0 - halfCols)..(tx0 + halfCols)) {
+                    for (ty in (ty0 - halfRows)..(ty0 + halfRows)) {
                         if (tx !in 0..maxTile || ty !in 0..maxTile) continue
-                        val (latNW, lonNW) = TileCacheManager.tileToLatLon(tx.toDouble(), ty.toDouble(), z)
-                        val (latSE, lonSE) = TileCacheManager.tileToLatLon((tx + 1).toDouble(), (ty + 1).toDouble(), z)
-                        val nwGrid = GeodesyEngine.wgs84ToGrid(GeodeticCoord(latNW, lonNW, 0.0), crs, AntennaReduction(poleHeight = 0.0))
-                        val seGrid = GeodesyEngine.wgs84ToGrid(GeodeticCoord(latSE, lonSE, 0.0), crs, AntennaReduction(poleHeight = 0.0))
-                        val pNW = toScreen(nwGrid)
-                        val pSE = toScreen(seGrid)
-                        val w = (pSE.x - pNW.x).roundToInt().coerceAtLeast(1)
-                        val h = (pSE.y - pNW.y).roundToInt().coerceAtLeast(1)
-                        if (pNW.x + w < 0 || pNW.x > size.width || pNW.y + h < 0 || pNW.y > size.height) continue
+                        val left = (screenMidX + (tx - txCenter) * tilePx).roundToInt()
+                        val top = (screenMidY + (ty - tyCenter) * tilePx).roundToInt()
+                        val right = (screenMidX + (tx + 1 - txCenter) * tilePx).roundToInt()
+                        val bottom = (screenMidY + (ty + 1 - tyCenter) * tilePx).roundToInt()
+                        val w = (right - left).coerceAtLeast(1)
+                        val h = (bottom - top).coerceAtLeast(1)
+                        if (right < 0 || left > size.width || bottom < 0 || top > size.height) continue
 
                         val bmp = TileCacheManager.getMemory(basemap, z, tx, ty)
                         if (bmp != null) {
                             drawImage(
                                 image = bmp,
-                                dstOffset = IntOffset(pNW.x.roundToInt(), pNW.y.roundToInt()),
-                                dstSize = IntSize(w + 1, h + 1)
+                                dstOffset = IntOffset(left, top),
+                                dstSize = IntSize(w, h)
                             )
                         } else {
                             scope.launch {

@@ -209,16 +209,22 @@ fun OneClickFixedScreen(container: AppContainer, onBack: () -> Unit) {
 fun GnssRoverScreen(container: AppContainer, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val settings by container.activeSettings.collectAsState()
+    val fix by container.gnss.fixState.collectAsState()
     val ntrip by container.gnss.ntripStatus.collectAsState()
     val profiles by container.projectRepo.observeNtripProfiles().collectAsState(emptyList())
     val antennas by container.projectRepo.observeAntennaCatalog().collectAsState(emptyList())
 
     var datalink by remember { mutableStateOf("NTRIP") } // NTRIP | UHF
+    var selectedProfileId by remember(settings.lastNtripProfileId) { mutableStateOf(settings.lastNtripProfileId) }
+    var profName by remember { mutableStateOf("InaCORS BIG") }
     var host by remember { mutableStateOf("nrtk.big.go.id") }
     var port by remember { mutableStateOf("2001") }
     var mount by remember { mutableStateOf("VRS-RTCM32") }
     var user by remember { mutableStateOf("") }
     var pass by remember { mutableStateOf("") }
+    var ntripV2 by remember { mutableStateOf(false) }
+    var ggaSec by remember { mutableStateOf(5) }
+    var autoReconnect by remember { mutableStateOf(true) }
     var mounts by remember { mutableStateOf<List<MountpointInfo>>(emptyList()) }
 
     var uhfCh by remember { mutableStateOf("1") }
@@ -227,13 +233,58 @@ fun GnssRoverScreen(container: AppContainer, onBack: () -> Unit) {
     var poleH by remember(settings.poleHeightMeters) { mutableStateOf(settings.poleHeightMeters.toString()) }
     var msg by remember { mutableStateOf("") }
 
-    LaunchedEffect(profiles) {
-        profiles.firstOrNull()?.let {
-            host = it.host; port = it.port.toString(); mount = it.mountpoint; user = it.username; pass = it.password
+    LaunchedEffect(profiles, selectedProfileId) {
+        val p = profiles.firstOrNull { it.id == selectedProfileId } ?: profiles.firstOrNull()
+        p?.let {
+            selectedProfileId = it.id
+            profName = it.name; host = it.host; port = it.port.toString()
+            mount = it.mountpoint; user = it.username; pass = it.password
+            ntripV2 = it.ntripV2; ggaSec = it.ggaIntervalSec
         }
     }
 
-    SubScreenScaffold("Konfigurasi GNSS Rover", onBack) {
+    SubScreenScaffold("Konfigurasi GNSS Rover & CORS", onBack) {
+        // Live CORS / RTK Status Dashboard Card
+        val statusColor = when {
+            ntrip.active && ntrip.validRtcmFrames > 0 -> TerraFixColors.FixGreen
+            ntrip.active -> TerraFixColors.FloatAmber
+            else -> TerraFixColors.OfflineGray
+        }
+        Card(
+            colors = CardDefaults.cardColors(containerColor = statusColor.copy(alpha = 0.12f)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = if (ntrip.active) "CORS AKTIF • ${ntrip.mountpoint}" else "CORS NONAKTIF",
+                        fontWeight = FontWeight.Bold,
+                        color = statusColor,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text("RTK: ${fix.fixQuality} (${fix.satUsed} sat)", fontWeight = FontWeight.Bold)
+                }
+                val baseTxt = if (ntrip.corsBaseId.isNotEmpty()) {
+                    val dist = if (ntrip.baselineKm >= 0) String.format(java.util.Locale.US, " • %.1f km", ntrip.baselineKm) else ""
+                    "Base #${ntrip.corsBaseId}$dist"
+                } else "Base: -"
+                Text(
+                    text = String.format(
+                        java.util.Locale.US,
+                        "RX: %.1f KB | TX BT: %.1f KB | Frame: %d | %s",
+                        ntrip.bytesTransferred / 1024.0,
+                        ntrip.btTxBytes / 1024.0,
+                        ntrip.validRtcmFrames,
+                        baseTxt
+                    ),
+                    style = MaterialTheme.typography.bodySmall
+                )
+                if (ntrip.message.isNotEmpty()) {
+                    Text(ntrip.message, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+
         Text("Datalink Rover", fontWeight = FontWeight.SemiBold)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(datalink == "NTRIP", { datalink = "NTRIP" }, label = { Text("Internet HP (NTRIP/CORS)") })
@@ -241,6 +292,33 @@ fun GnssRoverScreen(container: AppContainer, onBack: () -> Unit) {
         }
 
         if (datalink == "NTRIP") {
+            // Multi-profile CORS selector
+            Text("Profil CORS Tersimpan (${profiles.size})", fontWeight = FontWeight.SemiBold)
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                profiles.forEach { p ->
+                    FilterChip(
+                        selected = p.id == selectedProfileId,
+                        onClick = {
+                            selectedProfileId = p.id
+                            scope.launch { container.settingsRepo.update { it.copy(lastNtripProfileId = p.id) } }
+                        },
+                        label = { Text(p.name) }
+                    )
+                }
+                AssistChip(
+                    onClick = {
+                        selectedProfileId = 0L
+                        profName = "CORS Baru"
+                        host = "nrtk.big.go.id"; port = "2001"; mount = "VRS-RTCM32"; user = ""; pass = ""
+                    },
+                    label = { Text("+ Profil Baru") }
+                )
+            }
+
+            OutlinedTextField(profName, { profName = it }, label = { Text("Nama Profil CORS") }, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(host, { host = it }, label = { Text("Server CORS / Caster IP") }, modifier = Modifier.fillMaxWidth())
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(port, { port = it }, label = { Text("Port") }, modifier = Modifier.weight(1f))
@@ -250,6 +328,24 @@ fun GnssRoverScreen(container: AppContainer, onBack: () -> Unit) {
                 OutlinedTextField(user, { user = it }, label = { Text("Username") }, modifier = Modifier.weight(1f))
                 OutlinedTextField(pass, { pass = it }, label = { Text("Password") }, modifier = Modifier.weight(1f))
             }
+
+            // NTRIP Protocol & GGA Settings
+            Text("Pengaturan NTRIP & GGA", fontWeight = FontWeight.SemiBold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(!ntripV2, { ntripV2 = false }, label = { Text("NTRIP 1.0") })
+                FilterChip(ntripV2, { ntripV2 = true }, label = { Text("NTRIP 2.0") })
+            }
+            Text("Interval Kirim GGA: ${ggaSec} detik", style = MaterialTheme.typography.bodySmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(1, 2, 5, 10).forEach { sec ->
+                    FilterChip(ggaSec == sec, { ggaSec = sec }, label = { Text("${sec}d") })
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Auto-Reconnect CORS jika sinyal putus", Modifier.weight(1f))
+                Switch(autoReconnect, { autoReconnect = it })
+            }
+
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = {
                     scope.launch {
@@ -258,31 +354,61 @@ fun GnssRoverScreen(container: AppContainer, onBack: () -> Unit) {
                         res.onSuccess { mounts = it; msg = "Ditemukan ${it.size} mountpoint" }
                             .onFailure { msg = "Gagal ambil tabel: ${it.message}" }
                     }
-                }) { Text("Ambil Mountpoint") }
+                }) { Text("Mountpoint") }
+                OutlinedButton(onClick = {
+                    scope.launch {
+                        val savedId = container.projectRepo.saveNtrip(
+                            NtripProfileEntity(
+                                id = selectedProfileId,
+                                name = profName.ifBlank { "$host/$mount" },
+                                host = host, port = port.toIntOrNull() ?: 2101,
+                                mountpoint = mount, username = user, password = pass,
+                                ntripV2 = ntripV2, ggaIntervalSec = ggaSec
+                            )
+                        )
+                        selectedProfileId = savedId
+                        container.settingsRepo.update { it.copy(lastNtripProfileId = savedId) }
+                        msg = "Profil '$profName' disimpan!"
+                    }
+                }) { Text("Simpan") }
                 Button(onClick = {
                     scope.launch {
-                        container.projectRepo.saveNtrip(
-                            NtripProfileEntity(id = 1L, name = "$host/$mount", host = host, port = port.toIntOrNull() ?: 2101, mountpoint = mount, username = user, password = pass)
+                        val savedId = container.projectRepo.saveNtrip(
+                            NtripProfileEntity(
+                                id = selectedProfileId,
+                                name = profName.ifBlank { "$host/$mount" },
+                                host = host, port = port.toIntOrNull() ?: 2101,
+                                mountpoint = mount, username = user, password = pass,
+                                ntripV2 = ntripV2, ggaIntervalSec = ggaSec
+                            )
                         )
+                        selectedProfileId = savedId
+                        container.settingsRepo.update { it.copy(lastNtripProfileId = savedId) }
                     }
                     container.gnss.sendCommands(container.gnss.getDriver().buildRoverNtripCommands(RoverConfig(useNtrip = true)))
-                    container.gnss.startNtripRover(host, port.toIntOrNull() ?: 2101, mount, user, pass, false, 5)
+                    container.gnss.startNtripRover(host, port.toIntOrNull() ?: 2101, mount, user, pass, ntripV2, ggaSec, autoReconnect)
                     msg = "NTRIP Rover dimulai..."
-                }) { Text(if (ntrip.active) "Restart CORS" else "Mulai CORS") }
-                if (ntrip.active) {
-                    OutlinedButton(onClick = { container.gnss.stopNtrip() }) { Text("Stop") }
-                }
+                }) { Text(if (ntrip.active) "Restart" else "Mulai CORS") }
+            }
+            if (ntrip.active) {
+                Button(
+                    onClick = { container.gnss.stopNtrip(); msg = "CORS dihentikan." },
+                    colors = ButtonDefaults.buttonColors(containerColor = TerraFixColors.SingleRed),
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Hentikan Aliran CORS") }
             }
             if (mounts.isNotEmpty()) {
                 var mpSearch by remember { mutableStateOf("") }
                 OutlinedTextField(mpSearch, { mpSearch = it }, label = { Text("Cari Mountpoint (mis. VRS, Nearest, CBIM)") }, modifier = Modifier.fillMaxWidth())
                 val shown = mounts.filter { mpSearch.isBlank() || it.mountpoint.contains(mpSearch, true) || it.identifier.contains(mpSearch, true) }.take(15)
                 shown.forEach { mp ->
-                    TextButton(onClick = { mount = mp.mountpoint }) { Text("${mp.mountpoint} (${mp.format} • ${mp.navSystem})") }
+                    Card(modifier = Modifier.fillMaxWidth().clickable { mount = mp.mountpoint; msg = "Mountpoint dipilih: ${mp.mountpoint}" }) {
+                        Column(Modifier.padding(10.dp)) {
+                            Text(mp.mountpoint, fontWeight = FontWeight.Bold)
+                            Text("${mp.format} • ${mp.navSystem} • ${mp.identifier}", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
                 }
-            }
-            if (ntrip.active || ntrip.message.isNotEmpty()) {
-                Text("Status CORS: ${ntrip.message}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
             }
         } else {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

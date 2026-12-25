@@ -193,99 +193,119 @@ class GnssController(
         }
     }
 
-    fun startNtripRover(host: String, port: Int, mountpoint: String, user: String, pass: String, ntripV2: Boolean, ggaSec: Int) {
+    fun startNtripRover(
+        host: String,
+        port: Int,
+        mountpoint: String,
+        user: String,
+        pass: String,
+        ntripV2: Boolean,
+        ggaSec: Int,
+        autoReconnect: Boolean = true
+    ) {
         stopNtrip()
         ntripJob = scope.launch {
-            val ntripDemuxer = StreamDemuxer()
-            val seenTypes = linkedSetOf<Int>()
-            _ntripStatus.value = NtripStatus(active = true, mode = "ROVER_CLIENT", mountpoint = mountpoint, message = "Connecting...")
-            try {
-                NtripClient.streamRoverCorrections(
-                    host = host, port = port, mountpoint = mountpoint, user = user, pass = pass,
-                    ntripV2 = ntripV2, ggaIntervalSec = ggaSec,
-                    ggaProvider = {
-                        val s = _fixState.value
-                        if (s.latDeg != 0.0 || s.lonDeg != 0.0) {
-                            lastRawGga?.let { nmeaParser.toGpGga(it) } ?: run {
-                                val utc = s.utcTime.ifBlank {
-                                    val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
-                                    String.format(
-                                        java.util.Locale.US,
-                                        "%02d%02d%02d.00",
-                                        cal.get(java.util.Calendar.HOUR_OF_DAY),
-                                        cal.get(java.util.Calendar.MINUTE),
-                                        cal.get(java.util.Calendar.SECOND)
-                                    )
-                                }
-                                nmeaParser.formatGga(s.latDeg, s.lonDeg, s.ellipHeight, utc)
-                            }
-                        } else null
-                    },
-                    onConnected = {
-                        emitTerminal(isTx = false, text = "=== NTRIP CONNECTED: $host:$port/$mountpoint ===")
-                        _ntripStatus.update { it.copy(message = "CORS Connected (menunggu RTCM)") }
-                        voice.announce(VoiceEvent.CORS_CONNECTED)
-                    },
-                    onGgaSent = {
-                        emitTerminal(isTx = true, text = "[NTRIP GGA SENT]")
-                        _ntripStatus.update { it.copy(message = if (it.bytesTransferred > 0) it.message else "GGA terkirim, menunggu RTCM...") }
-                    },
-                    onRtcmBytes = { rtcm ->
-                        // Demux & forward ONLY clean, CRC-24Q validated RTCM3 frames (no stray HTTP header bytes!)
-                        val decoded = ntripDemuxer.feed(rtcm)
-                        val validFrames = decoded.filterIsInstance<DemuxFrame.RtcmFrame>()
-                        var txAdded = 0L
-                        var corsBaseId = _ntripStatus.value.corsBaseId
-                        var baselineKm = _ntripStatus.value.baselineKm
-
-                        for (frame in validFrames) {
-                            seenTypes += frame.messageType
-                            activeTransport?.let { t ->
-                                t.write(frame.raw)
-                                txAdded += frame.raw.size
-                            }
-                            if (frame.messageType == 1005 || frame.messageType == 1006) {
-                                Rtcm3Snooper.decodeBaseArp(frame.raw)?.let { arp ->
-                                    corsBaseId = arp.stationId.toString()
-                                    val fix = _fixState.value
-                                    if (fix.latDeg != 0.0 || fix.lonDeg != 0.0) {
-                                        val roverEcef = id.terrafix.rtk.core.geodesy.DatumTransform.geodeticToEcef(
-                                            id.terrafix.rtk.core.geodesy.GeodeticCoord(fix.latDeg, fix.lonDeg, fix.ellipHeight),
-                                            id.terrafix.rtk.core.geodesy.Ellipsoid.WGS84
+            while (isActive) {
+                val ntripDemuxer = StreamDemuxer()
+                val seenTypes = linkedSetOf<Int>()
+                _ntripStatus.value = NtripStatus(active = true, mode = "ROVER_CLIENT", mountpoint = mountpoint, message = "Menghubungkan ke $host:$port...")
+                try {
+                    NtripClient.streamRoverCorrections(
+                        host = host, port = port, mountpoint = mountpoint, user = user, pass = pass,
+                        ntripV2 = ntripV2, ggaIntervalSec = ggaSec,
+                        ggaProvider = {
+                            val s = _fixState.value
+                            if (s.latDeg != 0.0 || s.lonDeg != 0.0) {
+                                lastRawGga?.let { nmeaParser.toGpGga(it) } ?: run {
+                                    val utc = s.utcTime.ifBlank {
+                                        val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
+                                        String.format(
+                                            java.util.Locale.US,
+                                            "%02d%02d%02d.00",
+                                            cal.get(java.util.Calendar.HOUR_OF_DAY),
+                                            cal.get(java.util.Calendar.MINUTE),
+                                            cal.get(java.util.Calendar.SECOND)
                                         )
-                                        val dx = roverEcef.x - arp.ecef.x
-                                        val dy = roverEcef.y - arp.ecef.y
-                                        val dz = roverEcef.z - arp.ecef.z
-                                        baselineKm = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz) / 1000.0
                                     }
-                                    if (warnBaseChanges) {
-                                        baseMonitor.evaluate(arp)?.let { alert ->
-                                            voice.announce(VoiceEvent.BASE_CHANGED)
-                                            _baseAlerts.tryEmit(alert)
+                                    nmeaParser.formatGga(s.latDeg, s.lonDeg, s.ellipHeight, utc)
+                                }
+                            } else null
+                        },
+                        onConnected = {
+                            emitTerminal(isTx = false, text = "=== NTRIP CONNECTED: $host:$port/$mountpoint ===")
+                            _ntripStatus.update { it.copy(message = "CORS Terhubung (menunggu RTCM...)") }
+                            voice.announce(VoiceEvent.CORS_CONNECTED)
+                        },
+                        onGgaSent = {
+                            emitTerminal(isTx = true, text = "[NTRIP GGA SENT]")
+                            _ntripStatus.update { it.copy(message = if (it.bytesTransferred > 0) it.message else "GGA terkirim, menunggu RTCM...") }
+                        },
+                        onRtcmBytes = { rtcm ->
+                            val decoded = ntripDemuxer.feed(rtcm)
+                            val validFrames = decoded.filterIsInstance<DemuxFrame.RtcmFrame>()
+                            var txAdded = 0L
+                            var corsBaseId = _ntripStatus.value.corsBaseId
+                            var baselineKm = _ntripStatus.value.baselineKm
+
+                            for (frame in validFrames) {
+                                seenTypes += frame.messageType
+                                activeTransport?.let { t ->
+                                    t.write(frame.raw)
+                                    txAdded += frame.raw.size
+                                }
+                                if (frame.messageType == 1005 || frame.messageType == 1006) {
+                                    Rtcm3Snooper.decodeBaseArp(frame.raw)?.let { arp ->
+                                        corsBaseId = arp.stationId.toString()
+                                        val fix = _fixState.value
+                                        if (fix.latDeg != 0.0 || fix.lonDeg != 0.0) {
+                                            val roverEcef = id.terrafix.rtk.core.geodesy.DatumTransform.geodeticToEcef(
+                                                id.terrafix.rtk.core.geodesy.GeodeticCoord(fix.latDeg, fix.lonDeg, fix.ellipHeight),
+                                                id.terrafix.rtk.core.geodesy.Ellipsoid.WGS84
+                                            )
+                                            val dx = roverEcef.x - arp.ecef.x
+                                            val dy = roverEcef.y - arp.ecef.y
+                                            val dz = roverEcef.z - arp.ecef.z
+                                            baselineKm = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz) / 1000.0
+                                        }
+                                        if (warnBaseChanges) {
+                                            baseMonitor.evaluate(arp)?.let { alert ->
+                                                voice.announce(VoiceEvent.BASE_CHANGED)
+                                                _baseAlerts.tryEmit(alert)
+                                            }
                                         }
                                     }
                                 }
                             }
+                            _ntripStatus.update {
+                                val total = it.bytesTransferred + rtcm.size
+                                val btTx = it.btTxBytes + txAdded
+                                val frames = it.validRtcmFrames + validFrames.size
+                                val mtLabel = if (seenTypes.isNotEmpty()) " MT:${seenTypes.take(8).joinToString(",")}" else ""
+                                it.copy(
+                                    bytesTransferred = total,
+                                    btTxBytes = btTx,
+                                    validRtcmFrames = frames,
+                                    corsBaseId = corsBaseId,
+                                    baselineKm = baselineKm,
+                                    message = "$total B (TX $btTx B) | $frames RTCM3$mtLabel"
+                                )
+                            }
                         }
-                        _ntripStatus.update {
-                            val total = it.bytesTransferred + rtcm.size
-                            val btTx = it.btTxBytes + txAdded
-                            val frames = it.validRtcmFrames + validFrames.size
-                            val mtLabel = if (seenTypes.isNotEmpty()) " MT:${seenTypes.take(8).joinToString(",")}" else ""
-                            it.copy(
-                                bytesTransferred = total,
-                                btTxBytes = btTx,
-                                validRtcmFrames = frames,
-                                corsBaseId = corsBaseId,
-                                baselineKm = baselineKm,
-                                message = "$total B (TX $btTx B) | $frames RTCM3$mtLabel"
-                            )
-                        }
+                    )
+                    if (!autoReconnect) break
+                    _ntripStatus.update { it.copy(message = "CORS putus, menyambung ulang 5d...") }
+                    delay(5000L)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    voice.announce(VoiceEvent.CORS_LOST)
+                    if (!autoReconnect) {
+                        _ntripStatus.value = NtripStatus(active = false, mode = "IDLE", message = "CORS Error: ${e.message}")
+                        break
                     }
-                )
-            } catch (e: Exception) {
-                _ntripStatus.value = NtripStatus(active = false, mode = "IDLE", message = "CORS Error: ${e.message}")
-                voice.announce(VoiceEvent.CORS_LOST)
+                    _ntripStatus.value = NtripStatus(active = true, mode = "ROVER_CLIENT", mountpoint = mountpoint, message = "Error (${e.message}), ulang 5d...")
+                    delay(5000L)
+                }
             }
         }
     }

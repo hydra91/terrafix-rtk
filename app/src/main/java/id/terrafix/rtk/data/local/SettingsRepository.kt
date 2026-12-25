@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.*
 import androidx.datastore.preferences.preferencesDataStore
 import id.terrafix.rtk.ui.theme.AppLanguage
 import id.terrafix.rtk.ui.theme.ThemeMode
+import id.terrafix.rtk.ui.theme.ThemePreset
 import id.terrafix.rtk.ui.theme.ThemeStyle
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -16,6 +17,7 @@ data class AppSettings(
     val activeProjectId: Long = 1L,
     val language: AppLanguage = AppLanguage.ID,
     val themeMode: ThemeMode = ThemeMode.LIGHT,
+    val themePreset: ThemePreset = ThemePreset.FIELD_PRECISION,
     val themeStyle: ThemeStyle = ThemeStyle.MODERN_GRID,
     val coordOrder: String = "N,E,Z", // N,E,Z | E,N,Z | LAT,LON,H
     val decimalPrecision: Int = 3,
@@ -57,6 +59,7 @@ class SettingsRepository(private val context: Context) {
         val ACTIVE_PROJECT = longPreferencesKey("active_project_id")
         val LANGUAGE = stringPreferencesKey("language")
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val THEME_PRESET = stringPreferencesKey("theme_preset")
         val THEME_STYLE = stringPreferencesKey("theme_style")
         val COORD_ORDER = stringPreferencesKey("coord_order")
         val DECIMALS = intPreferencesKey("decimals")
@@ -98,6 +101,7 @@ class SettingsRepository(private val context: Context) {
             activeProjectId = p[Keys.ACTIVE_PROJECT] ?: 1L,
             language = runCatching { AppLanguage.valueOf(p[Keys.LANGUAGE] ?: "ID") }.getOrDefault(AppLanguage.ID),
             themeMode = runCatching { ThemeMode.valueOf(p[Keys.THEME_MODE] ?: "LIGHT") }.getOrDefault(ThemeMode.LIGHT),
+            themePreset = runCatching { ThemePreset.valueOf(p[Keys.THEME_PRESET] ?: "FIELD_PRECISION") }.getOrDefault(ThemePreset.FIELD_PRECISION),
             themeStyle = runCatching { ThemeStyle.valueOf(p[Keys.THEME_STYLE] ?: "MODERN_GRID") }.getOrDefault(ThemeStyle.MODERN_GRID),
             coordOrder = p[Keys.COORD_ORDER] ?: "N,E,Z",
             decimalPrecision = p[Keys.DECIMALS] ?: 3,
@@ -141,6 +145,7 @@ class SettingsRepository(private val context: Context) {
                 activeProjectId = p[Keys.ACTIVE_PROJECT] ?: 1L,
                 language = runCatching { AppLanguage.valueOf(p[Keys.LANGUAGE] ?: "ID") }.getOrDefault(AppLanguage.ID),
                 themeMode = runCatching { ThemeMode.valueOf(p[Keys.THEME_MODE] ?: "LIGHT") }.getOrDefault(ThemeMode.LIGHT),
+                themePreset = runCatching { ThemePreset.valueOf(p[Keys.THEME_PRESET] ?: "FIELD_PRECISION") }.getOrDefault(ThemePreset.FIELD_PRECISION),
                 themeStyle = runCatching { ThemeStyle.valueOf(p[Keys.THEME_STYLE] ?: "MODERN_GRID") }.getOrDefault(ThemeStyle.MODERN_GRID),
                 coordOrder = p[Keys.COORD_ORDER] ?: "N,E,Z",
                 decimalPrecision = p[Keys.DECIMALS] ?: 3,
@@ -180,6 +185,7 @@ class SettingsRepository(private val context: Context) {
             p[Keys.ACTIVE_PROJECT] = n.activeProjectId
             p[Keys.LANGUAGE] = n.language.name
             p[Keys.THEME_MODE] = n.themeMode.name
+            p[Keys.THEME_PRESET] = n.themePreset.name
             p[Keys.THEME_STYLE] = n.themeStyle.name
             p[Keys.COORD_ORDER] = n.coordOrder
             p[Keys.DECIMALS] = n.decimalPrecision

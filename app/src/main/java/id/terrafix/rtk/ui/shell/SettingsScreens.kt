@@ -162,12 +162,51 @@ fun AudioPromptScreen(container: AppContainer, onBack: () -> Unit) {
 fun InterfaceStyleScreen(container: AppContainer, onBack: () -> Unit) {
     val s by container.activeSettings.collectAsState()
     val scope = rememberCoroutineScope()
-    SubScreenScaffold("Gaya Tampilan", onBack) {
-        Text("Tata Letak Menu", fontWeight = FontWeight.SemiBold)
-        ThemeStyle.entries.forEach { st ->
-            FilterChip(s.themeStyle == st, { scope.launch { container.settingsRepo.update { it.copy(themeStyle = st) } } }, label = { Text(st.name.replace('_', ' ')) })
+    SubScreenScaffold("Gaya & Tema Tampilan", onBack) {
+        Text("Pilih Tema Lapangan & Futuristik", fontWeight = FontWeight.Bold)
+        id.terrafix.rtk.ui.theme.ThemePreset.entries.forEach { preset ->
+            val selected = s.themePreset == preset
+            Card(
+                colors = CardDefaults.cardColors(
+                    containerColor = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface
+                ),
+                border = androidx.compose.foundation.BorderStroke(
+                    if (selected) 2.dp else 1.dp,
+                    if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
+                ),
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { scope.launch { container.settingsRepo.update { it.copy(themePreset = preset) } } }
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        preset.previewColors.forEach { hex ->
+                            Surface(
+                                color = androidx.compose.ui.graphics.Color(hex),
+                                shape = androidx.compose.foundation.shape.CircleShape,
+                                border = androidx.compose.foundation.BorderStroke(1.dp, androidx.compose.ui.graphics.Color.Gray.copy(alpha = 0.4f)),
+                                modifier = Modifier.size(20.dp)
+                            ) {}
+                        }
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(preset.title + if (selected) " ✓" else "", fontWeight = FontWeight.Bold)
+                        Text(preset.subtitle, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
         }
-        Text("Tema Warna", fontWeight = FontWeight.SemiBold)
+        HorizontalDivider()
+        Text("Tata Letak Menu", fontWeight = FontWeight.SemiBold)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            ThemeStyle.entries.forEach { st ->
+                FilterChip(s.themeStyle == st, { scope.launch { container.settingsRepo.update { it.copy(themeStyle = st) } } }, label = { Text(st.name.replace('_', ' ')) })
+            }
+        }
+        Text("Mode Dasar (untuk Field Precision)", fontWeight = FontWeight.SemiBold)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ThemeMode.entries.forEach { tm ->
                 FilterChip(s.themeMode == tm, { scope.launch { container.settingsRepo.update { it.copy(themeMode = tm) } } }, label = { Text(tm.name) })

@@ -112,7 +112,8 @@ fun MainShellScreen(container: AppContainer) {
                         }
                     },
                     bottomBar = {
-                        NavigationBar(containerColor = TerraFixColors.SlateNavy) {
+                        val visuals = LocalTerraFixVisuals.current
+                        NavigationBar(containerColor = visuals.navBarBg) {
                             listOf(
                                 Triple(MainTab.PROJECT, strings.tabProject, Icons.Default.Folder),
                                 Triple(MainTab.SURVEY, strings.tabSurvey, Icons.Default.MyLocation),
@@ -215,11 +216,12 @@ fun MainShellScreen(container: AppContainer) {
 
 @Composable
 private fun TileCard(tile: MenuTile, compact: Boolean) {
+    val visuals = LocalTerraFixVisuals.current
     Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.surfaceVariant),
-        shadowElevation = 1.dp,
+        shape = RoundedCornerShape(16.dp),
+        color = visuals.cardBg,
+        border = BorderStroke(if (visuals.isGlass) 1.5.dp else 1.dp, visuals.cardBorder),
+        shadowElevation = if (visuals.isGlass) 3.dp else 1.dp,
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = tile.onClick)

@@ -41,7 +41,8 @@ fun LiveRtkBar(
     }
     val badgeText = if (!fix.connected) "OFFLINE" else fix.fixQuality.name
 
-    Surface(color = TerraFixColors.SlateNavy, contentColor = Color.White) {
+    val visuals = id.terrafix.rtk.ui.theme.LocalTerraFixVisuals.current
+    Surface(color = visuals.headerBg, contentColor = Color.White) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()

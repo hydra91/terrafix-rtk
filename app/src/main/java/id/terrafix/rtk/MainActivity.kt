@@ -32,6 +32,7 @@ class MainActivity : ComponentActivity() {
             }
             TerraFixTheme(
                 themeMode = settings.themeMode,
+                themePreset = settings.themePreset,
                 highContrast = settings.themeStyle == ThemeStyle.OUTDOOR_HIGH_CONTRAST
             ) {
                 MainShellScreen(container = container)

@@ -64,7 +64,7 @@ fun DrawerContent(
 
             DrawerItem(Icons.Default.Tune, strings.dSoftwareSettings) { onNavigate(Screen.SoftwareSettings) }
             DrawerItem(Icons.Default.Archive, strings.dBackupRestore) { onNavigate(Screen.BackupRestore) }
-            DrawerItem(Icons.Default.Palette, strings.dInterfaceStyle, settings.themeStyle.name) { onNavigate(Screen.InterfaceStyle) }
+            DrawerItem(Icons.Default.Palette, strings.dInterfaceStyle, settings.themePreset.title) { onNavigate(Screen.InterfaceStyle) }
             HorizontalDivider()
             DrawerItem(Icons.Default.RecordVoiceOver, strings.dAudioPrompt, "${settings.voiceMode} • ${settings.voicePack}") { onNavigate(Screen.AudioPrompt) }
             DrawerSwitch(Icons.Default.NotificationsActive, strings.dWarnBaseChanges, settings.warnBaseChanges, onToggleWarnBase)

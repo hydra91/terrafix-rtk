@@ -13,15 +13,29 @@ android {
         applicationId = "id.terrafix.rtk"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.0.1"
+        versionCode = 3
+        versionName = "1.0.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        getByName("debug") {
+            val envPath = System.getenv("TERRAFIX_KEYSTORE_PATH")
+            storeFile = if (!envPath.isNullOrBlank()) file(envPath) else file("terrafix-debug.keystore")
+            storePassword = System.getenv("TERRAFIX_KEYSTORE_PASS") ?: "terrafix2026"
+            keyAlias = System.getenv("TERRAFIX_KEY_ALIAS") ?: "terrafix"
+            keyPassword = System.getenv("TERRAFIX_KEY_PASS") ?: "terrafix2026"
+        }
+    }
+
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("debug")
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 

@@ -79,12 +79,19 @@ fun ConnectInstrumentScreen(container: AppContainer, onBack: () -> Unit) {
 
         when (transportTab) {
             "BT_SPP", "BLE" -> {
+                Text(
+                    if (transportTab == "BT_SPP") "BT SPP (Bluetooth Classic): standar stabil untuk CHCNAV & SOUTH RTK — pilih ini."
+                    else "BLE (Low Energy): khusus receiver mini/pocket yang memakai Bluetooth GATT UART.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 Text("Perangkat Bluetooth Terpasang (Paired):", fontWeight = FontWeight.Medium)
                 if (pairedDevices.isEmpty()) {
                     Text("Belum ada perangkat Bluetooth terpasang atau izin Bluetooth belum aktif. Pasangkan SOUTH/CHCNAV di Pengaturan Bluetooth HP dulu.")
                 } else {
                     pairedDevices.forEach { (name, addr) ->
-                        Card(
+                        ElevatedCard(
+                            elevation = CardDefaults.elevatedCardElevation(defaultElevation = 4.dp, pressedElevation = 1.dp),
                             modifier = Modifier.fillMaxWidth().clickable {
                                 val driver = container.driverForBrand(selectedBrand)
                                 val t = if (transportTab == "BT_SPP") BluetoothSppTransport(ctx, addr, name) else BleUartTransport(ctx, addr, name)

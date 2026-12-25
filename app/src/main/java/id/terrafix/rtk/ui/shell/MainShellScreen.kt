@@ -1,15 +1,15 @@
 package id.terrafix.rtk.ui.shell
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -17,6 +17,8 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -36,6 +38,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -118,6 +121,12 @@ fun MainShellScreen(container: AppContainer) {
         when (val screen = current) {
             is Screen.Home -> {
                 val visuals = LocalTerraFixVisuals.current
+                val tabs = MainTab.entries
+                val pagerState = rememberPagerState(initialPage = screen.tab.ordinal, pageCount = { tabs.size })
+                LaunchedEffect(pagerState.currentPage) {
+                    val pagedTab = tabs[pagerState.currentPage]
+                    if (screen.tab != pagedTab) switchTab(pagedTab)
+                }
                 Box(Modifier.fillMaxSize()) {
                     ThemedBackground(Modifier.fillMaxSize())
                     Scaffold(
@@ -133,11 +142,13 @@ fun MainShellScreen(container: AppContainer) {
                         },
                         floatingActionButton = {
                             if (settings.showFloatButton) {
-                                SmallFloatingActionButton(
+                                FloatingActionButton(
                                     onClick = { push(Screen.RawTerminal) },
                                     containerColor = visuals.accentPrimary,
                                     contentColor = Color.White,
-                                    shape = if (visuals.isGlass) CircleShape else RoundedCornerShape(14.dp)
+                                    shape = if (visuals.isGlass) CircleShape else RoundedCornerShape(16.dp),
+                                    elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 8.dp, pressedElevation = 2.dp),
+                                    modifier = Modifier.size(50.dp)
                                 ) {
                                     Icon(Icons.Default.Terminal, contentDescription = "Raw Terminal")
                                 }
@@ -145,18 +156,19 @@ fun MainShellScreen(container: AppContainer) {
                         },
                         bottomBar = {
                             ThemedBottomDock(
-                                activeTab = screen.tab,
+                                activeTab = tabs[pagerState.currentPage],
                                 strings = strings,
-                                onSelectTab = ::switchTab
+                                onSelectTab = { targetTab ->
+                                    scope.launch { pagerState.animateScrollToPage(targetTab.ordinal) }
+                                }
                             )
                         }
                     ) { pad ->
-                        AnimatedContent(
-                            targetState = screen.tab,
-                            transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(110)) },
-                            label = "tabTransition",
+                        HorizontalPager(
+                            state = pagerState,
                             modifier = Modifier.padding(pad).fillMaxSize()
-                        ) { activeTab ->
+                        ) { pageIdx ->
+                            val activeTab = tabs[pageIdx]
                             val tiles = remember(activeTab, strings) { buildTabTiles(activeTab, strings, ::push) }
                             val tabTitle = when (activeTab) {
                                 MainTab.PROJECT -> strings.tabProject
@@ -392,6 +404,58 @@ private fun ThemedBottomDock(
 }
 
 @Composable
+private fun RaisedTactileCard(
+    radiusDp: Int,
+    bevelColor: Color,
+    borderColor: Color,
+    backgroundColor: Color? = null,
+    backgroundBrush: Brush? = null,
+    elevationDp: Int = 0,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.965f else 1f,
+        animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow),
+        label = "pressScale"
+    )
+    val pressOffsetY by animateFloatAsState(
+        targetValue = if (pressed) 2.5f else 0f,
+        animationSpec = spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium),
+        label = "pressOffset"
+    )
+    val shape = RoundedCornerShape(radiusDp.dp)
+
+    Box(
+        modifier = modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                translationY = pressOffsetY
+            }
+            .clip(shape)
+            .background(bevelColor)
+            .padding(bottom = if (pressed) 1.dp else 3.5.dp)
+    ) {
+        Surface(
+            shape = shape,
+            color = backgroundColor ?: Color.Transparent,
+            border = BorderStroke(1.3.dp, borderColor),
+            shadowElevation = if (pressed) 0.dp else elevationDp.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (backgroundBrush != null) Modifier.clip(shape).background(backgroundBrush) else Modifier)
+                .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+        ) {
+            Box(modifier = Modifier.fillMaxWidth(), content = content)
+        }
+    }
+}
+
+@Composable
 private fun ThemedTabContent(
     tiles: List<MenuTile>,
     tabTitle: String,
@@ -420,74 +484,66 @@ private fun ThemedTabContent(
                 if (tiles.isNotEmpty()) {
                     item(span = { GridItemSpan(2) }) {
                         val hero = tiles.first()
-                        Surface(
-                            shape = RoundedCornerShape(24.dp),
-                            color = Color.Transparent,
-                            border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.92f)),
-                            shadowElevation = 0.dp,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(24.dp))
-                                .background(glassGradient)
-                                .clickable(onClick = hero.onClick)
+                        RaisedTactileCard(
+                            radiusDp = 24,
+                            bevelColor = Color(0x2E0F2942),
+                            borderColor = Color.White.copy(alpha = 0.95f),
+                            backgroundBrush = glassGradient,
+                            onClick = hero.onClick,
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Box(Modifier.fillMaxWidth()) {
-                                Icon(
-                                    hero.icon,
-                                    contentDescription = null,
-                                    tint = visuals.accentPrimary.copy(alpha = 0.08f),
-                                    modifier = Modifier.size(84.dp).align(Alignment.BottomEnd).offset(x = 12.dp, y = 14.dp)
-                                )
-                                Row(
-                                    modifier = Modifier.padding(18.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                            Icon(
+                                hero.icon,
+                                contentDescription = null,
+                                tint = visuals.accentPrimary.copy(alpha = 0.08f),
+                                modifier = Modifier.size(84.dp).align(Alignment.BottomEnd).offset(x = 12.dp, y = 14.dp)
+                            )
+                            Row(
+                                modifier = Modifier.padding(18.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(52.dp)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(visuals.accentPrimary.copy(alpha = 0.16f)),
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(52.dp)
-                                            .clip(RoundedCornerShape(16.dp))
-                                            .background(visuals.accentPrimary.copy(alpha = 0.16f)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(hero.icon, contentDescription = null, tint = visuals.accentPrimary, modifier = Modifier.size(28.dp))
-                                    }
-                                    Spacer(Modifier.width(14.dp))
-                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                            Text(tabTitle.uppercase(), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = visuals.accentPrimary)
-                                            Surface(
-                                                shape = RoundedCornerShape(99.dp),
-                                                color = visuals.accentSecondary.copy(alpha = 0.16f)
-                                            ) {
-                                                Text(
-                                                    crsName.take(18),
-                                                    fontSize = 9.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = Color(0xFF047857),
-                                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp),
-                                                    maxLines = 1
-                                                )
-                                            }
-                                        }
-                                        Text(hero.title, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
-                                        Text("$projectName • ${hero.subtitle}", fontSize = 11.sp, color = Color(0xFF475569), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    }
-                                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = visuals.accentPrimary)
+                                    Icon(hero.icon, contentDescription = null, tint = visuals.accentPrimary, modifier = Modifier.size(28.dp))
                                 }
+                                Spacer(Modifier.width(14.dp))
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Text(tabTitle.uppercase(), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = visuals.accentPrimary)
+                                        Surface(
+                                            shape = RoundedCornerShape(99.dp),
+                                            color = visuals.accentSecondary.copy(alpha = 0.16f)
+                                        ) {
+                                            Text(
+                                                crsName.take(18),
+                                                fontSize = 9.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color(0xFF047857),
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp),
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                    Text(hero.title, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
+                                    Text("$projectName • ${hero.subtitle}", fontSize = 11.sp, color = Color(0xFF475569), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = visuals.accentPrimary)
                             }
                         }
                     }
                     itemsIndexed(tiles.drop(1)) { _, tile ->
-                        Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = Color.Transparent,
-                            border = BorderStroke(1.3.dp, Color.White.copy(alpha = 0.9f)),
-                            shadowElevation = 0.dp,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(20.dp))
-                                .background(glassGradient)
-                                .clickable(onClick = tile.onClick)
+                        RaisedTactileCard(
+                            radiusDp = 20,
+                            bevelColor = Color(0x280F2942),
+                            borderColor = Color.White.copy(alpha = 0.92f),
+                            backgroundBrush = glassGradient,
+                            onClick = tile.onClick,
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             Box(Modifier.fillMaxWidth().defaultMinSize(minHeight = 108.dp)) {
                                 Icon(
@@ -561,12 +617,14 @@ private fun ThemedTabContent(
                 modifier = modifier
             ) {
                 itemsIndexed(tiles) { _, tile ->
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = visuals.cardBg,
-                        border = BorderStroke(1.2.dp, visuals.cardBorder),
-                        shadowElevation = 1.dp,
-                        modifier = Modifier.fillMaxWidth().clickable(onClick = tile.onClick)
+                    RaisedTactileCard(
+                        radiusDp = 14,
+                        bevelColor = Color(0xFFCBD5E1),
+                        borderColor = visuals.cardBorder,
+                        backgroundColor = visuals.cardBg,
+                        elevationDp = 3,
+                        onClick = tile.onClick,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
                             modifier = Modifier.padding(12.dp).defaultMinSize(minHeight = 76.dp),
@@ -824,11 +882,14 @@ private fun ThemedTabContent(
             ) {
                 itemsIndexed(tiles) { idx, tile ->
                     val circleColor = ccColors[idx % ccColors.size]
-                    Surface(
-                        shape = RoundedCornerShape(24.dp),
-                        color = Color(0xFF1C1C1E),
-                        border = BorderStroke(0.8.dp, Color(0xFF2C2C2E)),
-                        modifier = Modifier.fillMaxWidth().clickable(onClick = tile.onClick)
+                    RaisedTactileCard(
+                        radiusDp = 24,
+                        bevelColor = Color(0xFF0A0A0C),
+                        borderColor = Color(0xFF3A3A3C),
+                        backgroundColor = Color(0xFF1C1C1E),
+                        elevationDp = 4,
+                        onClick = tile.onClick,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Box(Modifier.fillMaxWidth().defaultMinSize(minHeight = 104.dp)) {
                             Icon(
@@ -936,16 +997,13 @@ private fun ThemedTabContent(
                 }
                 itemsIndexed(tiles) { idx, tile ->
                     val dotColor = glassAccents[idx % glassAccents.size]
-                    Surface(
-                        shape = RoundedCornerShape(26.dp),
-                        color = Color.Transparent,
-                        border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.95f)),
-                        shadowElevation = 0.dp,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(26.dp))
-                            .background(liquidGradient)
-                            .clickable(onClick = tile.onClick)
+                    RaisedTactileCard(
+                        radiusDp = 26,
+                        bevelColor = Color(0x28003B73),
+                        borderColor = Color.White.copy(alpha = 0.96f),
+                        backgroundBrush = liquidGradient,
+                        onClick = tile.onClick,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Box(Modifier.fillMaxWidth().defaultMinSize(minHeight = 110.dp)) {
                             Icon(

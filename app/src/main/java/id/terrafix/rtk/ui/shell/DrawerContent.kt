@@ -77,6 +77,7 @@ fun DrawerContent(
             DrawerSwitch(Icons.Default.Timeline, strings.dRecordTrack, settings.recordTrack, onToggleRecordTrack)
             DrawerItem(Icons.Default.MenuBook, strings.dFieldGuide) { onNavigate(Screen.FieldGuide) }
             DrawerSwitch(Icons.Default.SmartButton, strings.dFloatButton, settings.showFloatButton, onToggleFloatBtn)
+            DrawerItem(Icons.Default.SystemUpdate, "Cek Update Aplikasi (GitHub)", "v${id.terrafix.rtk.BuildConfig.VERSION_NAME}") { onNavigate(Screen.AppUpdate) }
             DrawerItem(Icons.Default.BugReport, strings.dDiagnosticsLog) { onNavigate(Screen.DiagnosticsLog) }
             Spacer(Modifier.height(24.dp))
         }

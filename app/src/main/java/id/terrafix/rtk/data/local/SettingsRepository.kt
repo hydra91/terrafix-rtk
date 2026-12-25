@@ -47,7 +47,8 @@ data class AppSettings(
     val lastDriverBrand: String = "CHCNAV",
     val lastNtripProfileId: Long = 1L,
     val customXyzUrl: String = "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
-    val mbtilesPath: String = ""
+    val mbtilesPath: String = "",
+    val githubRepo: String = "hydra91/terrafix-rtk"
 )
 
 class SettingsRepository(private val context: Context) {
@@ -88,6 +89,7 @@ class SettingsRepository(private val context: Context) {
         val LAST_NTRIP_ID = longPreferencesKey("last_ntrip_id")
         val XYZ_URL = stringPreferencesKey("xyz_url")
         val MBTILES_PATH = stringPreferencesKey("mbtiles_path")
+        val GITHUB_REPO = stringPreferencesKey("github_repo")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
@@ -127,7 +129,8 @@ class SettingsRepository(private val context: Context) {
             lastDriverBrand = p[Keys.LAST_BRAND] ?: "CHCNAV",
             lastNtripProfileId = p[Keys.LAST_NTRIP_ID] ?: 1L,
             customXyzUrl = p[Keys.XYZ_URL] ?: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
-            mbtilesPath = p[Keys.MBTILES_PATH] ?: ""
+            mbtilesPath = p[Keys.MBTILES_PATH] ?: "",
+            githubRepo = p[Keys.GITHUB_REPO] ?: "hydra91/terrafix-rtk"
         )
     }
 
@@ -169,7 +172,8 @@ class SettingsRepository(private val context: Context) {
                 lastDriverBrand = p[Keys.LAST_BRAND] ?: "CHCNAV",
                 lastNtripProfileId = p[Keys.LAST_NTRIP_ID] ?: 1L,
                 customXyzUrl = p[Keys.XYZ_URL] ?: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
-                mbtilesPath = p[Keys.MBTILES_PATH] ?: ""
+                mbtilesPath = p[Keys.MBTILES_PATH] ?: "",
+                githubRepo = p[Keys.GITHUB_REPO] ?: "hydra91/terrafix-rtk"
             )
             val n = transform(current)
             p[Keys.OPERATOR] = n.operatorName
@@ -208,6 +212,7 @@ class SettingsRepository(private val context: Context) {
             p[Keys.LAST_NTRIP_ID] = n.lastNtripProfileId
             p[Keys.XYZ_URL] = n.customXyzUrl
             p[Keys.MBTILES_PATH] = n.mbtilesPath
+            p[Keys.GITHUB_REPO] = n.githubRepo
         }
     }
 }

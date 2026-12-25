@@ -59,6 +59,7 @@ sealed interface Screen {
     data object LocalizationPacks : Screen
     data object FieldGuide : Screen
     data object DiagnosticsLog : Screen
+    data object AppUpdate : Screen
     // Phase 2 roadmap preview
     data class Phase2Preview(val title: String, val description: String) : Screen
 }

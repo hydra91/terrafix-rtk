@@ -207,6 +207,7 @@ fun MainShellScreen(container: AppContainer) {
             Screen.LocalizationPacks -> LocalizationPackagesScreen(container, ::pop)
             Screen.FieldGuide -> FieldGuideScreen(::pop)
             Screen.DiagnosticsLog -> DiagnosticsLogScreen(container, ::pop)
+            Screen.AppUpdate -> AppUpdateScreen(container, ::pop)
             is Screen.Phase2Preview -> Phase2PreviewScreen(screen.title, screen.description, ::pop)
         }
     }

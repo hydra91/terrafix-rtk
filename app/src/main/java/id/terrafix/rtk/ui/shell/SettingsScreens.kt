@@ -311,3 +311,83 @@ fun DiagnosticsLogScreen(container: AppContainer, onBack: () -> Unit) {
         }
     }
 }
+
+@Composable
+fun AppUpdateScreen(container: AppContainer, onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val s by container.activeSettings.collectAsState()
+    var repo by remember(s.githubRepo) { mutableStateOf(s.githubRepo) }
+    var checking by remember { mutableStateOf(false) }
+    var downloading by remember { mutableStateOf(false) }
+    var progress by remember { mutableStateOf(0) }
+    var release by remember { mutableStateOf<id.terrafix.rtk.core.update.ReleaseInfo?>(null) }
+    var status by remember { mutableStateOf("Versi terpasang: v${id.terrafix.rtk.BuildConfig.VERSION_NAME}") }
+
+    SubScreenScaffold("Cek Update (GitHub Releases)", onBack) {
+        Text("Versi Aplikasi Saat Ini: v${id.terrafix.rtk.BuildConfig.VERSION_NAME}", fontWeight = FontWeight.Bold)
+        OutlinedTextField(
+            value = repo,
+            onValueChange = { repo = it },
+            label = { Text("Repository GitHub (username/repo)") },
+            modifier = Modifier.fillMaxWidth()
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = {
+                scope.launch { container.settingsRepo.update { it.copy(githubRepo = repo.trim()) } }
+                status = "Repo GitHub disimpan: ${repo.trim()}"
+            }) { Text("Simpan Repo") }
+            Button(
+                enabled = !checking && !downloading,
+                onClick = {
+                    scope.launch {
+                        checking = true
+                        container.settingsRepo.update { it.copy(githubRepo = repo.trim()) }
+                        status = "Memeriksa rilis terbaru di GitHub..."
+                        val res = id.terrafix.rtk.core.update.AppUpdater.checkLatestRelease(repo)
+                        checking = false
+                        res.onSuccess { rel ->
+                            release = rel
+                            val newer = id.terrafix.rtk.core.update.AppUpdater.isNewerVersion(rel.tagName, id.terrafix.rtk.BuildConfig.VERSION_NAME)
+                            status = if (newer) "Tersedia versi baru ${rel.tagName}!" else "Aplikasi sudah versi terbaru (${rel.tagName})."
+                        }.onFailure {
+                            release = null
+                            status = "Gagal cek update: ${it.message}"
+                        }
+                    }
+                },
+                modifier = Modifier.weight(1f)
+            ) { Text(if (checking) "Memeriksa..." else "Cek Update Sekarang") }
+        }
+        Text(status, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Medium)
+        release?.let { rel ->
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Rilis: ${rel.tagName} (${rel.apkFileName})", fontWeight = FontWeight.Bold)
+                    Text(rel.releaseNotes, style = MaterialTheme.typography.bodySmall)
+                    if (downloading) {
+                        LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth())
+                        Text("Mengunduh... $progress%")
+                    }
+                    Button(
+                        enabled = !downloading,
+                        onClick = {
+                            scope.launch {
+                                downloading = true; progress = 0
+                                val dl = id.terrafix.rtk.core.update.AppUpdater.downloadApk(ctx, rel.apkDownloadUrl) { p -> progress = p }
+                                downloading = false
+                                dl.onSuccess { file ->
+                                    status = "Unduhan selesai! Membuka installer Android..."
+                                    id.terrafix.rtk.core.update.AppUpdater.launchInstallIntent(ctx, file)
+                                }.onFailure {
+                                    status = "Gagal unduh APK: ${it.message}"
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text(if (downloading) "Mengunduh $progress%..." else "Unduh & Install ${rel.tagName}") }
+                }
+            }
+        }
+    }
+}

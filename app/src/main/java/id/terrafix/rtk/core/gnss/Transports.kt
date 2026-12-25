@@ -60,10 +60,20 @@ class BluetoothSppTransport(
     }
 
     override suspend fun write(bytes: ByteArray) {
+        if (bytes.isEmpty()) return
         withContext(Dispatchers.IO) {
-            synchronized(writeLock) {
-                output?.write(bytes)
-                output?.flush()
+            val out = output ?: error("Bluetooth output stream closed")
+            // Pace writes in 256-byte chunks so receiver BT UART RX FIFO never overflows on large RTCM3 bursts
+            val chunkSize = 256
+            var offset = 0
+            while (offset < bytes.size) {
+                val len = (bytes.size - offset).coerceAtMost(chunkSize)
+                synchronized(writeLock) {
+                    out.write(bytes, offset, len)
+                    out.flush()
+                }
+                offset += len
+                if (offset < bytes.size) delay(15L)
             }
         }
     }

@@ -231,19 +231,54 @@ class GnssController(
                         _ntripStatus.update { it.copy(message = if (it.bytesTransferred > 0) it.message else "GGA terkirim, menunggu RTCM...") }
                     },
                     onRtcmBytes = { rtcm ->
-                        // Write sequentially on the NTRIP IO coroutine so RTCM3 frames never arrive out-of-order on BT!
-                        activeTransport?.write(rtcm)
+                        // Demux & forward ONLY clean, CRC-24Q validated RTCM3 frames (no stray HTTP header bytes!)
                         val decoded = ntripDemuxer.feed(rtcm)
-                        val rtcmCount = decoded.count { it is DemuxFrame.RtcmFrame }
-                        decoded.filterIsInstance<DemuxFrame.RtcmFrame>().forEach { seenTypes += it.messageType }
+                        val validFrames = decoded.filterIsInstance<DemuxFrame.RtcmFrame>()
+                        var txAdded = 0L
+                        var corsBaseId = _ntripStatus.value.corsBaseId
+                        var baselineKm = _ntripStatus.value.baselineKm
+
+                        for (frame in validFrames) {
+                            seenTypes += frame.messageType
+                            activeTransport?.let { t ->
+                                t.write(frame.raw)
+                                txAdded += frame.raw.size
+                            }
+                            if (frame.messageType == 1005 || frame.messageType == 1006) {
+                                Rtcm3Snooper.decodeBaseArp(frame.raw)?.let { arp ->
+                                    corsBaseId = arp.stationId.toString()
+                                    val fix = _fixState.value
+                                    if (fix.latDeg != 0.0 || fix.lonDeg != 0.0) {
+                                        val roverEcef = id.terrafix.rtk.core.geodesy.DatumTransform.geodeticToEcef(
+                                            id.terrafix.rtk.core.geodesy.GeodeticCoord(fix.latDeg, fix.lonDeg, fix.ellipHeight),
+                                            id.terrafix.rtk.core.geodesy.Ellipsoid.WGS84
+                                        )
+                                        val dx = roverEcef.x - arp.ecef.x
+                                        val dy = roverEcef.y - arp.ecef.y
+                                        val dz = roverEcef.z - arp.ecef.z
+                                        baselineKm = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz) / 1000.0
+                                    }
+                                    if (warnBaseChanges) {
+                                        baseMonitor.evaluate(arp)?.let { alert ->
+                                            voice.announce(VoiceEvent.BASE_CHANGED)
+                                            _baseAlerts.tryEmit(alert)
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         _ntripStatus.update {
                             val total = it.bytesTransferred + rtcm.size
-                            val frames = it.validRtcmFrames + rtcmCount
+                            val btTx = it.btTxBytes + txAdded
+                            val frames = it.validRtcmFrames + validFrames.size
                             val mtLabel = if (seenTypes.isNotEmpty()) " MT:${seenTypes.take(8).joinToString(",")}" else ""
                             it.copy(
                                 bytesTransferred = total,
+                                btTxBytes = btTx,
                                 validRtcmFrames = frames,
-                                message = "$total B | $frames RTCM3$mtLabel"
+                                corsBaseId = corsBaseId,
+                                baselineKm = baselineKm,
+                                message = "$total B (TX $btTx B) | $frames RTCM3$mtLabel"
                             )
                         }
                     }

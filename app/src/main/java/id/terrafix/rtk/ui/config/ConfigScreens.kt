@@ -166,11 +166,21 @@ fun OneClickFixedScreen(container: AppContainer, onBack: () -> Unit) {
         HorizontalDivider()
         Text("1. Koneksi Alat: ${if (fix.connected) "OK (${fix.transportLabel})" else "Menunggu"}")
         Text("2. Aliran CORS/RTCM: ${if (ntrip.active) ntrip.message else ntrip.message.ifEmpty { "Menunggu" }}")
-        Text("3. Diff Age / Base ID: ${if (fix.diffAgeSec >= 0) "${fix.diffAgeSec}s" else "-"} / ${fix.baseStationId.ifEmpty { "-" }}")
+        val baseLabel = if (ntrip.corsBaseId.isNotEmpty()) {
+            val distTxt = if (ntrip.baselineKm >= 0) String.format(java.util.Locale.US, " (%.1f km)", ntrip.baselineKm) else ""
+            "CORS Base #${ntrip.corsBaseId}$distTxt"
+        } else fix.baseStationId.ifEmpty { "-" }
+        Text("3. Diff Age / Base: ${if (fix.diffAgeSec >= 0) "${fix.diffAgeSec}s" else "-"} | $baseLabel")
         Text("4. Status RTK: ${fix.fixQuality} (Sat: ${fix.satUsed})", fontWeight = FontWeight.Bold, color = if (fix.fixQuality == FixQuality.FIXED) TerraFixColors.FixGreen else MaterialTheme.colorScheme.onSurface)
 
         Button(
             onClick = {
+                val alreadyConnected = fix.connected && settings.lastDeviceName.isNotBlank() && fix.transportLabel == "BT: ${settings.lastDeviceName}"
+                if (alreadyConnected && prof != null && prof.username.isNotBlank()) {
+                    container.gnss.startNtripRover(prof.host, prof.port, prof.mountpoint, prof.username, prof.password, prof.ntripV2, prof.ggaIntervalSec)
+                    log = "Memakai BT aktif & memulai NTRIP ${prof.mountpoint}"
+                    return@Button
+                }
                 val driver = container.driverForBrand(settings.lastDriverBrand)
                 val transport = if (settings.lastDeviceAddress.isNotBlank()) {
                     BluetoothSppTransport(ctx, settings.lastDeviceAddress, settings.lastDeviceName)
@@ -264,10 +274,15 @@ fun GnssRoverScreen(container: AppContainer, onBack: () -> Unit) {
                 }
             }
             if (mounts.isNotEmpty()) {
-                Text("Pilih Mountpoint:", fontWeight = FontWeight.Medium)
-                mounts.take(8).forEach { mp ->
+                var mpSearch by remember { mutableStateOf("") }
+                OutlinedTextField(mpSearch, { mpSearch = it }, label = { Text("Cari Mountpoint (mis. VRS, Nearest, CBIM)") }, modifier = Modifier.fillMaxWidth())
+                val shown = mounts.filter { mpSearch.isBlank() || it.mountpoint.contains(mpSearch, true) || it.identifier.contains(mpSearch, true) }.take(15)
+                shown.forEach { mp ->
                     TextButton(onClick = { mount = mp.mountpoint }) { Text("${mp.mountpoint} (${mp.format} • ${mp.navSystem})") }
                 }
+            }
+            if (ntrip.active || ntrip.message.isNotEmpty()) {
+                Text("Status CORS: ${ntrip.message}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
             }
         } else {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

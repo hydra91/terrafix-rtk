@@ -33,7 +33,7 @@ object LicenseManager {
     private const val KEY_LICENSE_TOKEN = "license_token"
     private const val KEY_ACTIVATED_BY = "activated_by"
     private const val KEY_FORCED_LOCKED = "forced_locked"
-    private const val LICENSE_SECRET = "TFX-HYDRA91-2026-RTK-PRO-KEY"
+    private val LICENSE_SECRET: String get() = BuildConfig.LICENSE_SECRET
 
     @SuppressLint("HardwareIds")
     fun getDeviceId(context: Context): String {

@@ -33,6 +33,8 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Run unit tests & build APK
+        env:
+          TERRAFIX_LICENSE_SECRET: ${{ secrets.TERRAFIX_LICENSE_SECRET }}
         run: |
           sed -i 's/\r$//' gradlew
           chmod +x gradlew

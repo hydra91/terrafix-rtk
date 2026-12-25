@@ -13,9 +13,11 @@ android {
         applicationId = "id.terrafix.rtk"
         minSdk = 26
         targetSdk = 35
-        versionCode = 13
-        versionName = "1.0.12"
+        versionCode = 14
+        versionName = "1.0.13"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        val licenseSecret = (System.getenv("TERRAFIX_LICENSE_SECRET") ?: "DEV-LOCAL-ONLY").replace("\"", "\\\"")
+        buildConfigField("String", "LICENSE_SECRET", "\"$licenseSecret\"")
     }
 
     signingConfigs {

@@ -169,9 +169,9 @@ fun LiveRtkBar(
             ) {
                 Surface(
                     shape = CircleShape,
-                    color = Color(0xCCFFFFFF),
+                    color = Color(0xD8FFFFFF),
                     border = BorderStroke(1.2.dp, Color.White),
-                    shadowElevation = 4.dp,
+                    shadowElevation = 0.dp,
                     modifier = Modifier.size(40.dp),
                     onClick = onMenuClick
                 ) {
@@ -209,9 +209,9 @@ fun LiveRtkBar(
                 }
                 Surface(
                     shape = CircleShape,
-                    color = Color(0xCCFFFFFF),
+                    color = Color(0xD8FFFFFF),
                     border = BorderStroke(1.2.dp, Color.White),
-                    shadowElevation = 4.dp,
+                    shadowElevation = 0.dp,
                     modifier = Modifier.size(40.dp),
                     onClick = onConnectClick
                 ) {
@@ -227,8 +227,8 @@ fun LiveRtkBar(
             Surface(
                 shape = RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp),
                 color = visuals.headerBg,
-                border = BorderStroke(1.dp, Color(0x44FFFFFF)),
-                shadowElevation = 4.dp
+                border = BorderStroke(1.dp, Color(0x55FFFFFF)),
+                shadowElevation = 0.dp
             ) {
                 StandardHeaderRow(
                     fix = fix,

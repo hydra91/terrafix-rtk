@@ -23,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -43,6 +44,8 @@ import java.util.Locale
 
 private data class MenuTile(
     val title: String,
+    val subtitle: String,
+    val tag: String,
     val icon: ImageVector,
     val accent: Color,
     val badge: String? = null,
@@ -55,6 +58,7 @@ fun MainShellScreen(container: AppContainer) {
     val fix by container.gnss.fixState.collectAsState()
     val ntrip by container.gnss.ntripStatus.collectAsState()
     val activeProject by container.activeProject.collectAsState()
+    val activeCrs by container.activeCrs.collectAsState()
     val strings = Strings.of(settings.language)
     val scope = rememberCoroutineScope()
     val drawerState = rememberDrawerState(DrawerValue.Closed)
@@ -148,6 +152,7 @@ fun MainShellScreen(container: AppContainer) {
                             tiles = tiles,
                             tabTitle = tabTitle,
                             projectName = activeProject?.name ?: "Proyek_Default",
+                            crsName = activeCrs.name,
                             fix = fix,
                             modifier = Modifier.padding(pad).fillMaxSize()
                         )
@@ -242,8 +247,8 @@ private fun ThemedBottomDock(
                 Surface(
                     shape = RoundedCornerShape(if (isLiquid) 32.dp else 26.dp),
                     color = visuals.navBarBg,
-                    border = BorderStroke(if (isLiquid) 1.5.dp else 1.2.dp, Color.White.copy(alpha = 0.85f)),
-                    shadowElevation = if (isLiquid) 10.dp else 6.dp
+                    border = BorderStroke(if (isLiquid) 1.5.dp else 1.2.dp, Color.White.copy(alpha = 0.92f)),
+                    shadowElevation = 0.dp
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
@@ -374,12 +379,19 @@ private fun ThemedTabContent(
     tiles: List<MenuTile>,
     tabTitle: String,
     projectName: String,
+    crsName: String,
     fix: GnssFixState,
     modifier: Modifier = Modifier
 ) {
     val visuals = LocalTerraFixVisuals.current
+    val glassGradient = Brush.verticalGradient(
+        listOf(Color(0xE0FFFFFF), Color(0xA8FFFFFF))
+    )
+    val liquidGradient = Brush.verticalGradient(
+        listOf(Color(0xD9FFFFFF), Color(0x8FFFFFFF))
+    )
     when (visuals.layoutStyle) {
-        // 1. KACA KRISTAL: Asymmetric Glass Bento (Hero wide card + 2-col glass Bento tiles)
+        // 1. KACA KRISTAL: Asymmetric Glass Bento (Hero wide card + 2-col rich glass Bento tiles)
         ThemeLayoutStyle.BENTO_GLASS -> {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
@@ -393,64 +405,128 @@ private fun ThemedTabContent(
                         val hero = tiles.first()
                         Surface(
                             shape = RoundedCornerShape(24.dp),
-                            color = visuals.cardBg,
-                            border = BorderStroke(1.5.dp, visuals.cardBorder),
-                            shadowElevation = 4.dp,
-                            modifier = Modifier.fillMaxWidth().clickable(onClick = hero.onClick)
+                            color = Color.Transparent,
+                            border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.92f)),
+                            shadowElevation = 0.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(24.dp))
+                                .background(glassGradient)
+                                .clickable(onClick = hero.onClick)
                         ) {
-                            Row(
-                                modifier = Modifier.padding(18.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(52.dp)
-                                        .clip(RoundedCornerShape(16.dp))
-                                        .background(visuals.accentPrimary.copy(alpha = 0.16f)),
-                                    contentAlignment = Alignment.Center
+                            Box(Modifier.fillMaxWidth()) {
+                                Icon(
+                                    hero.icon,
+                                    contentDescription = null,
+                                    tint = visuals.accentPrimary.copy(alpha = 0.08f),
+                                    modifier = Modifier.size(84.dp).align(Alignment.BottomEnd).offset(x = 12.dp, y = 14.dp)
+                                )
+                                Row(
+                                    modifier = Modifier.padding(18.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(hero.icon, contentDescription = null, tint = visuals.accentPrimary, modifier = Modifier.size(28.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .size(52.dp)
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .background(visuals.accentPrimary.copy(alpha = 0.16f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(hero.icon, contentDescription = null, tint = visuals.accentPrimary, modifier = Modifier.size(28.dp))
+                                    }
+                                    Spacer(Modifier.width(14.dp))
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            Text(tabTitle.uppercase(), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = visuals.accentPrimary)
+                                            Surface(
+                                                shape = RoundedCornerShape(99.dp),
+                                                color = visuals.accentSecondary.copy(alpha = 0.16f)
+                                            ) {
+                                                Text(
+                                                    crsName.take(18),
+                                                    fontSize = 9.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = Color(0xFF047857),
+                                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp),
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        }
+                                        Text(hero.title, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
+                                        Text("$projectName • ${hero.subtitle}", fontSize = 11.sp, color = Color(0xFF475569), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = visuals.accentPrimary)
                                 }
-                                Spacer(Modifier.width(14.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(tabTitle.uppercase(), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = visuals.accentPrimary)
-                                    Text(hero.title, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                                    Text("Proyek: $projectName", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = visuals.accentPrimary)
                             }
                         }
                     }
                     itemsIndexed(tiles.drop(1)) { _, tile ->
                         Surface(
                             shape = RoundedCornerShape(20.dp),
-                            color = visuals.cardBg,
-                            border = BorderStroke(1.3.dp, visuals.cardBorder),
-                            shadowElevation = 3.dp,
-                            modifier = Modifier.fillMaxWidth().clickable(onClick = tile.onClick)
+                            color = Color.Transparent,
+                            border = BorderStroke(1.3.dp, Color.White.copy(alpha = 0.9f)),
+                            shadowElevation = 0.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(glassGradient)
+                                .clickable(onClick = tile.onClick)
                         ) {
-                            Column(
-                                modifier = Modifier.padding(14.dp).defaultMinSize(minHeight = 92.dp),
-                                verticalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(38.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(tile.accent.copy(alpha = 0.15f)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(tile.icon, contentDescription = null, tint = tile.accent, modifier = Modifier.size(22.dp))
-                                }
-                                Spacer(Modifier.height(10.dp))
-                                Text(
-                                    tile.title,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
+                            Box(Modifier.fillMaxWidth().defaultMinSize(minHeight = 108.dp)) {
+                                Icon(
+                                    tile.icon,
+                                    contentDescription = null,
+                                    tint = tile.accent.copy(alpha = 0.07f),
+                                    modifier = Modifier.size(62.dp).align(Alignment.BottomEnd).offset(x = 10.dp, y = 10.dp)
                                 )
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                    verticalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(38.dp)
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(tile.accent.copy(alpha = 0.16f)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(tile.icon, contentDescription = null, tint = tile.accent, modifier = Modifier.size(21.dp))
+                                        }
+                                        Surface(
+                                            shape = RoundedCornerShape(99.dp),
+                                            color = tile.accent.copy(alpha = 0.12f)
+                                        ) {
+                                            Text(
+                                                tile.tag,
+                                                fontSize = 9.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = tile.accent,
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.height(12.dp))
+                                    Text(
+                                        tile.title,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFF0F172A),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        tile.subtitle,
+                                        fontSize = 11.sp,
+                                        color = Color(0xFF475569),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
                     }
@@ -458,7 +534,7 @@ private fun ThemedTabContent(
             }
         }
 
-        // 2. SURVEI KLASIK: Precision 2x2 Grid with sharp contrast & top accent
+        // 2. SURVEI KLASIK: Precision 2x2 Grid with sharp contrast & subtitle
         ThemeLayoutStyle.PRECISION_GRID_2X2 -> {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
@@ -476,7 +552,7 @@ private fun ThemedTabContent(
                         modifier = Modifier.fillMaxWidth().clickable(onClick = tile.onClick)
                     ) {
                         Row(
-                            modifier = Modifier.padding(14.dp).defaultMinSize(minHeight = 72.dp),
+                            modifier = Modifier.padding(12.dp).defaultMinSize(minHeight = 76.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Box(
@@ -489,14 +565,23 @@ private fun ThemedTabContent(
                                 Icon(tile.icon, contentDescription = null, tint = tile.accent, modifier = Modifier.size(24.dp))
                             }
                             Spacer(Modifier.width(10.dp))
-                            Text(
-                                tile.title,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    tile.title,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    tile.subtitle,
+                                    fontSize = 10.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
@@ -521,26 +606,47 @@ private fun ThemedTabContent(
                         modifier = Modifier.fillMaxWidth().clickable(onClick = tile.onClick)
                     ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 11.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Box(
                                 modifier = Modifier
                                     .width(4.dp)
-                                    .height(28.dp)
+                                    .height(30.dp)
                                     .clip(CircleShape)
                                     .background(if (idx % 2 == 0) visuals.accentPrimary else visuals.accentSecondary)
                             )
                             Spacer(Modifier.width(12.dp))
                             Icon(tile.icon, contentDescription = null, tint = visuals.accentPrimary, modifier = Modifier.size(22.dp))
                             Spacer(Modifier.width(12.dp))
-                            Text(
-                                tile.title,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color(0xFFF1F5F9),
-                                modifier = Modifier.weight(1f)
-                            )
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    tile.title,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color(0xFFF1F5F9)
+                                )
+                                Text(
+                                    tile.subtitle,
+                                    fontSize = 11.sp,
+                                    color = Color(0xFF94A3B8),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = Color(0xFF162235)
+                            ) {
+                                Text(
+                                    tile.tag,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF38BDF8),
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                            Spacer(Modifier.width(6.dp))
                             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = Color(0xFF64748B))
                         }
                     }
@@ -583,6 +689,7 @@ private fun ThemedTabContent(
                                 Column(Modifier.weight(1f)) {
                                     Text("SOROTAN • ${tabTitle.uppercase()}", fontSize = 10.sp, color = Color(0xFFA7F3D0), fontWeight = FontWeight.Bold)
                                     Text(hero.title, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Color(0xFFFDFBF6))
+                                    Text(hero.subtitle, fontSize = 11.sp, color = Color(0xFFD8E6DF), maxLines = 1)
                                 }
                                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = Color(0xFFFDFBF6))
                             }
@@ -635,7 +742,7 @@ private fun ThemedTabContent(
             ) {
                 item {
                     Text(
-                        text = tabTitle.uppercase(),
+                        text = "$tabTitle • $projectName".uppercase(),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = Color(0xFF636366),
@@ -655,12 +762,12 @@ private fun ThemedTabContent(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clickable(onClick = tile.onClick)
-                                        .padding(horizontal = 14.dp, vertical = 11.dp),
+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .size(30.dp)
+                                            .size(32.dp)
                                             .clip(RoundedCornerShape(8.dp))
                                             .background(badgeBg),
                                         contentAlignment = Alignment.Center
@@ -668,17 +775,15 @@ private fun ThemedTabContent(
                                         Icon(tile.icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                                     }
                                     Spacer(Modifier.width(12.dp))
-                                    Text(
-                                        tile.title,
-                                        fontSize = 15.sp,
-                                        color = Color.Black,
-                                        modifier = Modifier.weight(1f)
-                                    )
+                                    Column(Modifier.weight(1f)) {
+                                        Text(tile.title, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Color.Black)
+                                        Text(tile.subtitle, fontSize = 11.sp, color = Color(0xFF8E8E93), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
                                     Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = Color(0xFFC7C7CC))
                                 }
                                 if (idx < tiles.lastIndex) {
                                     HorizontalDivider(
-                                        modifier = Modifier.padding(start = 56.dp),
+                                        modifier = Modifier.padding(start = 58.dp),
                                         thickness = 0.5.dp,
                                         color = Color(0xFFE5E5EA)
                                     )
@@ -708,35 +813,57 @@ private fun ThemedTabContent(
                         border = BorderStroke(0.8.dp, Color(0xFF2C2C2E)),
                         modifier = Modifier.fillMaxWidth().clickable(onClick = tile.onClick)
                     ) {
-                        Column(
-                            modifier = Modifier.padding(14.dp).defaultMinSize(minHeight = 96.dp),
-                            verticalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(CircleShape)
-                                    .background(circleColor),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(tile.icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(21.dp))
-                            }
-                            Spacer(Modifier.height(10.dp))
-                            Text(
-                                tile.title,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color.White,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
+                        Box(Modifier.fillMaxWidth().defaultMinSize(minHeight = 104.dp)) {
+                            Icon(
+                                tile.icon,
+                                contentDescription = null,
+                                tint = circleColor.copy(alpha = 0.08f),
+                                modifier = Modifier.size(58.dp).align(Alignment.BottomEnd).offset(x = 8.dp, y = 8.dp)
                             )
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                verticalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(40.dp)
+                                            .clip(CircleShape)
+                                            .background(circleColor),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(tile.icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(21.dp))
+                                    }
+                                    Text(tile.tag, fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color(0xFF8E8E93))
+                                }
+                                Spacer(Modifier.height(12.dp))
+                                Text(
+                                    tile.title,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    tile.subtitle,
+                                    fontSize = 11.sp,
+                                    color = Color(0xFFAEAEB2),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
             }
         }
 
-        // 7. iOS LIQUID GLASS: Luminous translucent glass widgets + specular borders
+        // 7. iOS LIQUID GLASS: Top live status widget + Luminous translucent glass widgets (zero gray shadow bleed!)
         ThemeLayoutStyle.IOS_LIQUID_GLASS -> {
             val glassAccents = listOf(Color(0xFF007AFF), Color(0xFF14B8A6), Color(0xFFFF3B30), Color(0xFF5856D6))
             LazyVerticalGrid(
@@ -746,44 +873,118 @@ private fun ThemedTabContent(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = modifier
             ) {
+                item(span = { GridItemSpan(2) }) {
+                    Surface(
+                        shape = RoundedCornerShape(26.dp),
+                        color = Color.Transparent,
+                        border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.95f)),
+                        shadowElevation = 0.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(26.dp))
+                            .background(liquidGradient)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("TERRAFIX • ${tabTitle.uppercase()}", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFF007AFF))
+                                Text(projectName, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0B1324), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(crsName, fontSize = 11.sp, color = Color(0xFF334155), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Surface(
+                                    shape = RoundedCornerShape(99.dp),
+                                    color = if (fix.fixQuality == FixQuality.FIXED) Color(0x2216A34A) else Color(0x22007AFF)
+                                ) {
+                                    Text(
+                                        text = if (fix.connected) "SAT ${fix.satUsed}/${fix.satInView}" else "STANDBY",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (fix.fixQuality == FixQuality.FIXED) Color(0xFF15803D) else Color(0xFF007AFF),
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                                    )
+                                }
+                                Text(
+                                    text = if (fix.connected) String.format(Locale.US, "H:%.3fm", fix.hrms.coerceAtMost(99.9)) else "Siap Ukur",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color(0xFF475569)
+                                )
+                            }
+                        }
+                    }
+                }
                 itemsIndexed(tiles) { idx, tile ->
                     val dotColor = glassAccents[idx % glassAccents.size]
                     Surface(
                         shape = RoundedCornerShape(26.dp),
-                        color = visuals.cardBg,
-                        border = BorderStroke(1.6.dp, visuals.cardBorder),
-                        shadowElevation = 5.dp,
-                        modifier = Modifier.fillMaxWidth().clickable(onClick = tile.onClick)
+                        color = Color.Transparent,
+                        border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.95f)),
+                        shadowElevation = 0.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(26.dp))
+                            .background(liquidGradient)
+                            .clickable(onClick = tile.onClick)
                     ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp).defaultMinSize(minHeight = 100.dp),
-                            verticalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(40.dp)
-                                        .clip(CircleShape)
-                                        .background(dotColor.copy(alpha = 0.16f)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(tile.icon, contentDescription = null, tint = dotColor, modifier = Modifier.size(21.dp))
-                                }
-                                Box(Modifier.size(8.dp).clip(CircleShape).background(dotColor))
-                            }
-                            Spacer(Modifier.height(10.dp))
-                            Text(
-                                tile.title,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFF0B1324),
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
+                        Box(Modifier.fillMaxWidth().defaultMinSize(minHeight = 110.dp)) {
+                            Icon(
+                                tile.icon,
+                                contentDescription = null,
+                                tint = dotColor.copy(alpha = 0.08f),
+                                modifier = Modifier.size(64.dp).align(Alignment.BottomEnd).offset(x = 10.dp, y = 10.dp)
                             )
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(15.dp),
+                                verticalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(40.dp)
+                                            .clip(CircleShape)
+                                            .background(dotColor.copy(alpha = 0.16f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(tile.icon, contentDescription = null, tint = dotColor, modifier = Modifier.size(21.dp))
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(99.dp),
+                                        color = dotColor.copy(alpha = 0.12f)
+                                    ) {
+                                        Text(
+                                            tile.tag,
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = dotColor,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(12.dp))
+                                Text(
+                                    tile.title,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF0B1324),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    tile.subtitle,
+                                    fontSize = 11.sp,
+                                    color = Color(0xFF475569),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
@@ -844,69 +1045,69 @@ private fun buildTabTiles(tab: MainTab, s: AppStrings, push: (Screen) -> Unit): 
     val amber = TerraFixColors.AccentAmber
     return when (tab) {
         MainTab.PROJECT -> listOf(
-            MenuTile(s.mProjects, Icons.Default.FolderOpen, teal) { push(Screen.Projects) },
-            MenuTile(s.mCoordSystem, Icons.Default.Public, teal) { push(Screen.CoordinateSystem) },
-            MenuTile(s.mSinglePointLoc, Icons.Default.PinDrop, amber) { push(Screen.SinglePointLoc) },
-            MenuTile(s.mPoints, Icons.Default.ScatterPlot, teal) { push(Screen.Points) },
-            MenuTile(s.mLinesArcs, Icons.Default.Timeline, teal) { push(Screen.LinesArcs) },
-            MenuTile(s.mSurfaces, Icons.Default.Terrain, teal) { push(Screen.SurfacesScreen(isStakeout = false)) },
-            MenuTile(s.mRoads, Icons.Default.AddRoad, teal) { push(Screen.RoadsScreen("DESIGN")) },
-            MenuTile(s.mImages, Icons.Default.PhotoCamera, teal) { push(Screen.Images) },
-            MenuTile(s.mCodes, Icons.Default.Label, teal) { push(Screen.Codes) },
-            MenuTile(s.mLayers, Icons.Default.Layers, teal) { push(Screen.Layers) },
-            MenuTile(s.mImport, Icons.Default.FileDownload, amber) { push(Screen.ImportExport(isExport = false)) },
-            MenuTile(s.mExport, Icons.Default.FileUpload, amber) { push(Screen.ImportExport(isExport = true)) },
-            MenuTile(s.mMore, Icons.Default.AddCircleOutline, TerraFixColors.OfflineGray) { push(Screen.BackupRestore) }
+            MenuTile(s.mProjects, "Kelola & ganti job survei", "JOB", Icons.Default.FolderOpen, teal) { push(Screen.Projects) },
+            MenuTile(s.mCoordSystem, "TM-3° DGN95 / UTM / Geoid", "CRS", Icons.Default.Public, teal) { push(Screen.CoordinateSystem) },
+            MenuTile(s.mSinglePointLoc, "Shift cepat 1 titik BM", "BM", Icons.Default.PinDrop, amber) { push(Screen.SinglePointLoc) },
+            MenuTile(s.mPoints, "Daftar, cari & stake titik", "DATA", Icons.Default.ScatterPlot, teal) { push(Screen.Points) },
+            MenuTile(s.mLinesArcs, "Polyline, busur & segmen", "LINE", Icons.Default.Timeline, teal) { push(Screen.LinesArcs) },
+            MenuTile(s.mSurfaces, "Model kontur TIN 3D", "3D", Icons.Default.Terrain, teal) { push(Screen.SurfacesScreen(isStakeout = false)) },
+            MenuTile(s.mRoads, "Desain alinyemen & STA", "ROAD", Icons.Default.AddRoad, teal) { push(Screen.RoadsScreen("DESIGN")) },
+            MenuTile(s.mImages, "Galeri foto titik lapangan", "FOTO", Icons.Default.PhotoCamera, teal) { push(Screen.Images) },
+            MenuTile(s.mCodes, "Kode fitur & atribut", "KODE", Icons.Default.Label, teal) { push(Screen.Codes) },
+            MenuTile(s.mLayers, "Atur layer peta & CAD", "LAYER", Icons.Default.Layers, teal) { push(Screen.Layers) },
+            MenuTile(s.mImport, "Impor CSV / DXF / KML", "IN", Icons.Default.FileDownload, amber) { push(Screen.ImportExport(isExport = false)) },
+            MenuTile(s.mExport, "Ekspor CSV / DXF / GeoJSON", "OUT", Icons.Default.FileUpload, amber) { push(Screen.ImportExport(isExport = true)) },
+            MenuTile(s.mMore, "Backup ZIP & berbagi tim", "ZIP", Icons.Default.AddCircleOutline, TerraFixColors.OfflineGray) { push(Screen.BackupRestore) }
         )
         MainTab.SURVEY -> listOf(
-            MenuTile(s.mMapSurvey, Icons.Default.Map, teal) { push(Screen.MapSurvey) },
-            MenuTile(s.mPointSurvey, Icons.Default.AddLocationAlt, teal) { push(Screen.PointSurvey) },
-            MenuTile(s.mVisualSurvey, Icons.Default.CameraAlt, teal) { push(Screen.VisualSurvey) },
-            MenuTile(s.mControlSurvey, Icons.Default.ChangeHistory, teal) { push(Screen.ControlVerifiedSurvey(isVerified = false)) },
-            MenuTile(s.mVerifiedSurvey, Icons.Default.Verified, teal) { push(Screen.ControlVerifiedSurvey(isVerified = true)) },
-            MenuTile(s.mPointStakeout, Icons.Default.Flag, amber) { push(Screen.PointStakeout()) },
-            MenuTile(s.mLineArcStakeout, Icons.Default.LinearScale, amber) { push(Screen.LineArcStakeout()) },
-            MenuTile(s.mSurfaceStakeout, Icons.Default.Landscape, amber) { push(Screen.SurfacesScreen(isStakeout = true)) },
-            MenuTile(s.mAreaSurvey, Icons.Default.CropSquare, teal) { push(Screen.AreaSurvey) },
-            MenuTile(s.mCadView, Icons.Default.Architecture, teal) { push(Screen.CadView) },
-            MenuTile(s.mRoadStakeout, Icons.Default.EditRoad, amber) { push(Screen.RoadsScreen("STAKE")) },
-            MenuTile(s.mSiteCalibration, Icons.Default.Transform, amber) { push(Screen.SiteCalibration) },
-            MenuTile(s.mBaseShift, Icons.Default.CellTower, amber) { push(Screen.BaseCorsShift(isCors = false)) },
-            MenuTile(s.mCorsShift, Icons.Default.SwapHoriz, amber) { push(Screen.BaseCorsShift(isCors = true)) },
-            MenuTile(s.mSideslopeStakeout, Icons.Default.SignalCellularAlt, amber) { push(Screen.RoadsScreen("SIDE")) },
-            MenuTile(s.mFoundationStakeout, Icons.Default.GridOn, amber) { push(Screen.FoundationStakeout) },
-            MenuTile(s.mMore, Icons.Default.AddCircleOutline, TerraFixColors.OfflineGray) { push(Screen.MapSurvey) }
+            MenuTile(s.mMapSurvey, "Peta satelit + ukur langsung", "MAP", Icons.Default.Map, teal) { push(Screen.MapSurvey) },
+            MenuTile(s.mPointSurvey, "Rekam detail titik RTK", "PT", Icons.Default.AddLocationAlt, teal) { push(Screen.PointSurvey) },
+            MenuTile(s.mVisualSurvey, "Foto + koordinat titik", "CAM", Icons.Default.CameraAlt, teal) { push(Screen.VisualSurvey) },
+            MenuTile(s.mControlSurvey, "Rata-rata epoch kontrol BM", "BM", Icons.Default.ChangeHistory, teal) { push(Screen.ControlVerifiedSurvey(isVerified = false)) },
+            MenuTile(s.mVerifiedSurvey, "Ukur ulang cek toleransi", "QC", Icons.Default.Verified, teal) { push(Screen.ControlVerifiedSurvey(isVerified = true)) },
+            MenuTile(s.mPointStakeout, "Pematokan titik target", "STAKE", Icons.Default.Flag, amber) { push(Screen.PointStakeout()) },
+            MenuTile(s.mLineArcStakeout, "Pematokan garis & busur", "LINE", Icons.Default.LinearScale, amber) { push(Screen.LineArcStakeout()) },
+            MenuTile(s.mSurfaceStakeout, "Cut / Fill permukaan TIN", "CUT", Icons.Default.Landscape, amber) { push(Screen.SurfacesScreen(isStakeout = true)) },
+            MenuTile(s.mAreaSurvey, "Ukur luas & keliling bidang", "LUAS", Icons.Default.CropSquare, teal) { push(Screen.AreaSurvey) },
+            MenuTile(s.mCadView, "Tampilan CAD DXF overlay", "CAD", Icons.Default.Architecture, teal) { push(Screen.CadView) },
+            MenuTile(s.mRoadStakeout, "Stakeout STA & offset jalan", "ROAD", Icons.Default.EditRoad, amber) { push(Screen.RoadsScreen("STAKE")) },
+            MenuTile(s.mSiteCalibration, "Kalibrasi 4-param & miring", "CAL", Icons.Default.Transform, amber) { push(Screen.SiteCalibration) },
+            MenuTile(s.mBaseShift, "Koreksi geser posisi Base", "BASE", Icons.Default.CellTower, amber) { push(Screen.BaseCorsShift(isCors = false)) },
+            MenuTile(s.mCorsShift, "Offset datum jaringan CORS", "CORS", Icons.Default.SwapHoriz, amber) { push(Screen.BaseCorsShift(isCors = true)) },
+            MenuTile(s.mSideslopeStakeout, "Pematokan lereng / talud", "SLOPE", Icons.Default.SignalCellularAlt, amber) { push(Screen.RoadsScreen("SIDE")) },
+            MenuTile(s.mFoundationStakeout, "Grid as kolom & pondasi", "GRID", Icons.Default.GridOn, amber) { push(Screen.FoundationStakeout) },
+            MenuTile(s.mMore, "Buka peta survei cepat", "MAP", Icons.Default.AddCircleOutline, TerraFixColors.OfflineGray) { push(Screen.MapSurvey) }
         )
         MainTab.CONFIG -> listOf(
-            MenuTile(s.mConnect, Icons.Default.BluetoothConnected, teal) { push(Screen.ConnectInstrument) },
-            MenuTile(s.mOneClickFixed, Icons.Default.FlashOn, TerraFixColors.FixGreen) { push(Screen.OneClickFixed) },
-            MenuTile(s.mGnssRover, Icons.Default.Sensors, teal) { push(Screen.GnssRover) },
-            MenuTile(s.mGnssBase, Icons.Default.CellTower, amber) { push(Screen.GnssBase) },
-            MenuTile(s.mGnssStatic, Icons.Default.FiberManualRecord, TerraFixColors.SingleRed) { push(Screen.GnssStatic) },
-            MenuTile(s.mInstrumentInfo, Icons.Default.SatelliteAlt, teal) { push(Screen.InstrumentInfo) },
-            MenuTile(s.mDriversWebUi, Icons.Default.Language, amber) { push(Screen.DriversCatalogWebUi) },
-            MenuTile(s.mRawTerminal, Icons.Default.Terminal, TerraFixColors.SlateNavy) { push(Screen.RawTerminal) },
-            MenuTile(s.mAdvanced, Icons.Default.SettingsApplications, teal) { push(Screen.AdvancedConfig) },
-            MenuTile(s.mMore, Icons.Default.AddCircleOutline, TerraFixColors.OfflineGray) { push(Screen.AudioPrompt) }
+            MenuTile(s.mConnect, "Bluetooth, TCP & Simulator", "BT", Icons.Default.BluetoothConnected, teal) { push(Screen.ConnectInstrument) },
+            MenuTile(s.mOneClickFixed, "1-klik BT + CORS otomatis", "FAST", Icons.Default.FlashOn, TerraFixColors.FixGreen) { push(Screen.OneClickFixed) },
+            MenuTile(s.mGnssRover, "Mode NTRIP CORS & Radio UHF", "ROVER", Icons.Default.Sensors, teal) { push(Screen.GnssRover) },
+            MenuTile(s.mGnssBase, "Setup pemancar Base UHF", "BASE", Icons.Default.CellTower, amber) { push(Screen.GnssBase) },
+            MenuTile(s.mGnssStatic, "Rekam data statik RINEX", "STAT", Icons.Default.FiberManualRecord, TerraFixColors.SingleRed) { push(Screen.GnssStatic) },
+            MenuTile(s.mInstrumentInfo, "Skyplot satelit & status alat", "SAT", Icons.Default.SatelliteAlt, teal) { push(Screen.InstrumentInfo) },
+            MenuTile(s.mDriversWebUi, "Antena & WebUI 192.168.1.1", "WEB", Icons.Default.Language, amber) { push(Screen.DriversCatalogWebUi) },
+            MenuTile(s.mRawTerminal, "Monitor NMEA / RTCM3 / #SIC", "RAW", Icons.Default.Terminal, TerraFixColors.SlateNavy) { push(Screen.RawTerminal) },
+            MenuTile(s.mAdvanced, "Mock GPS & parameter lanjutan", "ADV", Icons.Default.SettingsApplications, teal) { push(Screen.AdvancedConfig) },
+            MenuTile(s.mMore, "Pengaturan suara RTK & TTS", "TTS", Icons.Default.AddCircleOutline, TerraFixColors.OfflineGray) { push(Screen.AudioPrompt) }
         )
         MainTab.TOOLS -> listOf(
-            MenuTile(s.mInverse, Icons.Default.Straighten, teal) { push(Screen.InverseTool) },
-            MenuTile(s.mArea, Icons.Default.SquareFoot, teal) { push(Screen.AreaTool) },
-            MenuTile(s.mTransformation, Icons.Default.CompareArrows, teal) { push(Screen.TransformationTool) },
-            MenuTile(s.mAngleConversion, Icons.Default.CompassCalibration, teal) { push(Screen.AngleConversionTool) },
-            MenuTile(s.mMapAdjustment, Icons.Default.OpenWith, teal) { push(Screen.VolParamAdjTool("ADJ")) },
-            MenuTile(s.mVolumes, Icons.Default.ViewInAr, teal) { push(Screen.VolParamAdjTool("VOL")) },
-            MenuTile(s.mPlotDeed, Icons.Default.EditLocationAlt, teal) { push(Screen.PlotDeedTool) },
-            MenuTile(s.mAreaSubdivision, Icons.Default.GridView, amber) { push(Screen.AreaSubdivisionTool) },
-            MenuTile(s.mParamCalc, Icons.Default.Functions, teal) { push(Screen.VolParamAdjTool("PARAM")) },
-            MenuTile(s.mPointToLine, Icons.Default.Height, teal) { push(Screen.PointLineOffsetTool(isOffset = false)) },
-            MenuTile(s.mOffsetDist, Icons.Default.TurnRight, teal) { push(Screen.PointLineOffsetTool(isOffset = true)) },
-            MenuTile(s.mDeflection, Icons.Default.CallSplit, teal) { push(Screen.DeflRotBisectTool("DEFL")) },
-            MenuTile(s.mRotation, Icons.Default.RotateRight, teal) { push(Screen.DeflRotBisectTool("ROT")) },
-            MenuTile(s.mIntersection, Icons.Default.Add, amber) { push(Screen.IntersectionTool) },
-            MenuTile(s.mBisectAngle, Icons.Default.CallMerge, teal) { push(Screen.DeflRotBisectTool("BISECT")) },
-            MenuTile(s.mDivideLine, Icons.Default.ContentCut, teal) { push(Screen.DivideOrAverageTool(isAverage = false)) },
-            MenuTile(s.mPointAverage, Icons.Default.Functions, teal) { push(Screen.DivideOrAverageTool(isAverage = true)) }
+            MenuTile(s.mInverse, "Jarak, azimut & beda tinggi", "COGO", Icons.Default.Straighten, teal) { push(Screen.InverseTool) },
+            MenuTile(s.mArea, "Hitung luas poligon shoelace", "AREA", Icons.Default.SquareFoot, teal) { push(Screen.AreaTool) },
+            MenuTile(s.mTransformation, "Konversi WGS84 ↔ TM-3°/UTM", "XFRM", Icons.Default.CompareArrows, teal) { push(Screen.TransformationTool) },
+            MenuTile(s.mAngleConversion, "DMS ↔ Desimal ↔ Radian", "DMS", Icons.Default.CompassCalibration, teal) { push(Screen.AngleConversionTool) },
+            MenuTile(s.mMapAdjustment, "Translasi & rotasi koordinat", "ADJ", Icons.Default.OpenWith, teal) { push(Screen.VolParamAdjTool("ADJ")) },
+            MenuTile(s.mVolumes, "Volume galian & timbunan", "VOL", Icons.Default.ViewInAr, teal) { push(Screen.VolParamAdjTool("VOL")) },
+            MenuTile(s.mPlotDeed, "Poligon sertifikat Bowditch", "DEED", Icons.Default.EditLocationAlt, teal) { push(Screen.PlotDeedTool) },
+            MenuTile(s.mAreaSubdivision, "Pecah bidang sesuai luas", "SUB", Icons.Default.GridView, amber) { push(Screen.AreaSubdivisionTool) },
+            MenuTile(s.mParamCalc, "Hitung 4/7 parameter datum", "7P", Icons.Default.Functions, teal) { push(Screen.VolParamAdjTool("PARAM")) },
+            MenuTile(s.mPointToLine, "Jarak tegak lurus ke garis", "P2L", Icons.Default.Height, teal) { push(Screen.PointLineOffsetTool(isOffset = false)) },
+            MenuTile(s.mOffsetDist, "Titik baru dari STA + offset", "OFF", Icons.Default.TurnRight, teal) { push(Screen.PointLineOffsetTool(isOffset = true)) },
+            MenuTile(s.mDeflection, "Sudut belok dari 3 titik", "DEFL", Icons.Default.CallSplit, teal) { push(Screen.DeflRotBisectTool("DEFL")) },
+            MenuTile(s.mRotation, "Putar titik pada poros", "ROT", Icons.Default.RotateRight, teal) { push(Screen.DeflRotBisectTool("ROT")) },
+            MenuTile(s.mIntersection, "4 metode perpotongan garis", "INT", Icons.Default.Add, amber) { push(Screen.IntersectionTool) },
+            MenuTile(s.mBisectAngle, "Garis bagi sudut tengah", "BIS", Icons.Default.CallMerge, teal) { push(Screen.DeflRotBisectTool("BISECT")) },
+            MenuTile(s.mDivideLine, "Bagi garis jadi N segmen", "DIV", Icons.Default.ContentCut, teal) { push(Screen.DivideOrAverageTool(isAverage = false)) },
+            MenuTile(s.mPointAverage, "Rata-rata koordinat titik", "AVG", Icons.Default.Functions, teal) { push(Screen.DivideOrAverageTool(isAverage = true)) }
         )
     }
 }

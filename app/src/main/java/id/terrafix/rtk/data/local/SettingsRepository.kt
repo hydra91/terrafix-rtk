@@ -50,7 +50,11 @@ data class AppSettings(
     val lastNtripProfileId: Long = 1L,
     val customXyzUrl: String = "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
     val mbtilesPath: String = "",
-    val githubRepo: String = "hydra91/terrafix-rtk"
+    val githubRepo: String = "hydra91/terrafix-rtk",
+    val roverProfilesJson: String = "",
+    val activeRoverProfileId: String = "rover_ntrip_1",
+    val baseProfilesJson: String = "",
+    val activeBaseProfileId: String = "base_radio_1"
 )
 
 class SettingsRepository(private val context: Context) {
@@ -93,6 +97,10 @@ class SettingsRepository(private val context: Context) {
         val XYZ_URL = stringPreferencesKey("xyz_url")
         val MBTILES_PATH = stringPreferencesKey("mbtiles_path")
         val GITHUB_REPO = stringPreferencesKey("github_repo")
+        val ROVER_PROFILES = stringPreferencesKey("rover_profiles_json")
+        val ACTIVE_ROVER_PROF = stringPreferencesKey("active_rover_profile_id")
+        val BASE_PROFILES = stringPreferencesKey("base_profiles_json")
+        val ACTIVE_BASE_PROF = stringPreferencesKey("active_base_profile_id")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
@@ -134,7 +142,11 @@ class SettingsRepository(private val context: Context) {
             lastNtripProfileId = p[Keys.LAST_NTRIP_ID] ?: 1L,
             customXyzUrl = p[Keys.XYZ_URL] ?: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
             mbtilesPath = p[Keys.MBTILES_PATH] ?: "",
-            githubRepo = p[Keys.GITHUB_REPO] ?: "hydra91/terrafix-rtk"
+            githubRepo = p[Keys.GITHUB_REPO] ?: "hydra91/terrafix-rtk",
+            roverProfilesJson = p[Keys.ROVER_PROFILES] ?: "",
+            activeRoverProfileId = p[Keys.ACTIVE_ROVER_PROF] ?: "rover_ntrip_1",
+            baseProfilesJson = p[Keys.BASE_PROFILES] ?: "",
+            activeBaseProfileId = p[Keys.ACTIVE_BASE_PROF] ?: "base_radio_1"
         )
     }
 
@@ -178,7 +190,11 @@ class SettingsRepository(private val context: Context) {
                 lastNtripProfileId = p[Keys.LAST_NTRIP_ID] ?: 1L,
                 customXyzUrl = p[Keys.XYZ_URL] ?: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
                 mbtilesPath = p[Keys.MBTILES_PATH] ?: "",
-                githubRepo = p[Keys.GITHUB_REPO] ?: "hydra91/terrafix-rtk"
+                githubRepo = p[Keys.GITHUB_REPO] ?: "hydra91/terrafix-rtk",
+                roverProfilesJson = p[Keys.ROVER_PROFILES] ?: "",
+                activeRoverProfileId = p[Keys.ACTIVE_ROVER_PROF] ?: "rover_ntrip_1",
+                baseProfilesJson = p[Keys.BASE_PROFILES] ?: "",
+                activeBaseProfileId = p[Keys.ACTIVE_BASE_PROF] ?: "base_radio_1"
             )
             val n = transform(current)
             p[Keys.OPERATOR] = n.operatorName
@@ -219,6 +235,10 @@ class SettingsRepository(private val context: Context) {
             p[Keys.XYZ_URL] = n.customXyzUrl
             p[Keys.MBTILES_PATH] = n.mbtilesPath
             p[Keys.GITHUB_REPO] = n.githubRepo
+            p[Keys.ROVER_PROFILES] = n.roverProfilesJson
+            p[Keys.ACTIVE_ROVER_PROF] = n.activeRoverProfileId
+            p[Keys.BASE_PROFILES] = n.baseProfilesJson
+            p[Keys.ACTIVE_BASE_PROF] = n.activeBaseProfileId
         }
     }
 }

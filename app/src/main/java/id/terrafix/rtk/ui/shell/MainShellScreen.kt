@@ -1,9 +1,18 @@
 package id.terrafix.rtk.ui.shell
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -84,8 +93,6 @@ private data class MenuTile(
 @Composable
 fun MainShellScreen(container: AppContainer) {
     val settings by container.activeSettings.collectAsState()
-    val fix by container.gnss.fixState.collectAsState()
-    val ntrip by container.gnss.ntripStatus.collectAsState()
     val activeProject by container.activeProject.collectAsState()
     val activeCrs by container.activeCrs.collectAsState()
     val strings = Strings.of(settings.language)
@@ -121,10 +128,19 @@ fun MainShellScreen(container: AppContainer) {
     }
 
     var backStack by remember { mutableStateOf<List<Screen>>(listOf(Screen.Home(MainTab.PROJECT))) }
+    var isForwardNav by remember { mutableStateOf(true) }
     val current = backStack.last()
 
-    fun push(s: Screen) { backStack = backStack + s }
-    fun pop() { if (backStack.size > 1) backStack = backStack.dropLast(1) }
+    fun push(s: Screen) {
+        isForwardNav = true
+        backStack = backStack + s
+    }
+    fun pop() {
+        if (backStack.size > 1) {
+            isForwardNav = false
+            backStack = backStack.dropLast(1)
+        }
+    }
     fun switchTab(tab: MainTab) { backStack = listOf(Screen.Home(tab)) }
 
     BackHandler(enabled = backStack.size > 1 || drawerState.isOpen) {
@@ -243,206 +259,236 @@ fun MainShellScreen(container: AppContainer) {
             )
         }
     ) {
-        when (val screen = current) {
-            is Screen.Home -> {
-                val visuals = LocalTerraFixVisuals.current
-                val tabs = MainTab.entries
-                val pagerState = rememberPagerState(initialPage = screen.tab.ordinal, pageCount = { tabs.size })
-                LaunchedEffect(pagerState.currentPage) {
-                    val pagedTab = tabs[pagerState.currentPage]
-                    if (screen.tab != pagedTab) switchTab(pagedTab)
-                }
-                Box(Modifier.fillMaxSize()) {
-                    ThemedBackground(Modifier.fillMaxSize())
-                    Scaffold(
-                        containerColor = Color.Transparent,
-                        topBar = {
-                            LiveRtkBar(
-                                fix = fix,
-                                ntrip = ntrip,
-                                strings = strings,
-                                onMenuClick = { scope.launch { drawerState.open() } },
-                                onConnectClick = { push(Screen.ConnectInstrument) }
-                            )
-                        },
-                        floatingActionButton = {
-                            if (settings.showFloatButton) {
-                                FloatingActionButton(
-                                    onClick = { push(Screen.RawTerminal) },
-                                    containerColor = visuals.accentPrimary,
-                                    contentColor = Color.White,
-                                    shape = if (visuals.isGlass) CircleShape else RoundedCornerShape(16.dp),
-                                    elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 8.dp, pressedElevation = 2.dp),
-                                    modifier = Modifier.size(50.dp)
-                                ) {
-                                    Icon(Icons.Default.Terminal, contentDescription = "Raw Terminal")
-                                }
-                            }
-                        },
-                        bottomBar = {
-                            ThemedBottomDock(
-                                activeTab = tabs[pagerState.currentPage],
-                                strings = strings,
-                                onSelectTab = { targetTab ->
-                                    scope.launch { pagerState.animateScrollToPage(targetTab.ordinal) }
-                                }
-                            )
-                        }
-                    ) { pad ->
-                        val drawerOverscrollConnection = remember(pagerState, drawerState) {
-                            object : NestedScrollConnection {
-                                override fun onPostScroll(
-                                    consumed: Offset,
-                                    available: Offset,
-                                    source: NestedScrollSource
-                                ): Offset {
-                                    // When at leftmost tab (Proyek) and user swipes right past the edge -> open side drawer!
-                                    if (pagerState.currentPage == 0 && available.x > 24f && !drawerState.isOpen) {
-                                        scope.launch { drawerState.open() }
-                                        return Offset(available.x, 0f)
+        AnimatedContent(
+            targetState = current,
+            contentKey = { if (it is Screen.Home) "HOME" else it },
+            transitionSpec = {
+                val enterSlide = if (isForwardNav) { w: Int -> w / 3 } else { w: Int -> -w / 5 }
+                val exitSlide = if (isForwardNav) { w: Int -> -w / 5 } else { w: Int -> w / 3 }
+                (slideInHorizontally(tween(220, easing = FastOutSlowInEasing), enterSlide) + fadeIn(tween(180))) togetherWith
+                    (slideOutHorizontally(tween(220, easing = FastOutSlowInEasing), exitSlide) + fadeOut(tween(150)))
+            },
+            label = "screenTransition"
+        ) { screen ->
+            when (screen) {
+                is Screen.Home -> {
+                    val visuals = LocalTerraFixVisuals.current
+                    val tabs = MainTab.entries
+                    val pagerState = rememberPagerState(initialPage = screen.tab.ordinal, pageCount = { tabs.size })
+                    LaunchedEffect(pagerState.currentPage) {
+                        val pagedTab = tabs[pagerState.currentPage]
+                        if (screen.tab != pagedTab) switchTab(pagedTab)
+                    }
+                    Box(Modifier.fillMaxSize()) {
+                        ThemedBackground(Modifier.fillMaxSize())
+                        Scaffold(
+                            containerColor = Color.Transparent,
+                            topBar = {
+                                LiveRtkBarHost(
+                                    container = container,
+                                    strings = strings,
+                                    onMenuClick = { scope.launch { drawerState.open() } },
+                                    onConnectClick = { push(Screen.ConnectInstrument) }
+                                )
+                            },
+                            floatingActionButton = {
+                                if (settings.showFloatButton) {
+                                    FloatingActionButton(
+                                        onClick = { push(Screen.RawTerminal) },
+                                        containerColor = visuals.accentPrimary,
+                                        contentColor = Color.White,
+                                        shape = if (visuals.isGlass) CircleShape else RoundedCornerShape(16.dp),
+                                        elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 8.dp, pressedElevation = 2.dp),
+                                        modifier = Modifier.size(50.dp)
+                                    ) {
+                                        Icon(Icons.Default.Terminal, contentDescription = "Raw Terminal")
                                     }
-                                    return Offset.Zero
                                 }
-                            }
-                        }
-                        Box(Modifier.padding(pad).fillMaxSize()) {
-                            HorizontalPager(
-                                state = pagerState,
-                                modifier = Modifier.fillMaxSize().nestedScroll(drawerOverscrollConnection)
-                            ) { pageIdx ->
-                                val activeTab = tabs[pageIdx]
-                                val tiles = remember(activeTab, strings) { buildTabTiles(activeTab, strings, ::push) }
-                                val tabTitle = when (activeTab) {
-                                    MainTab.PROJECT -> strings.tabProject
-                                    MainTab.SURVEY -> strings.tabSurvey
-                                    MainTab.CONFIG -> strings.tabConfig
-                                    MainTab.TOOLS -> strings.tabTools
-                                }
-                                ThemedTabContent(
-                                    tiles = tiles,
-                                    tabTitle = tabTitle,
-                                    projectName = activeProject?.name ?: "Proyek_Default",
-                                    crsName = activeCrs.name,
-                                    fix = fix,
-                                    modifier = Modifier.fillMaxSize()
+                            },
+                            bottomBar = {
+                                ThemedBottomDock(
+                                    activeTab = tabs[pagerState.currentPage],
+                                    strings = strings,
+                                    onSelectTab = { targetTab ->
+                                        scope.launch { pagerState.animateScrollToPage(targetTab.ordinal) }
+                                    }
                                 )
                             }
-                            startupUpToDateBanner?.let { banner ->
-                                Surface(
-                                    shape = RoundedCornerShape(99.dp),
-                                    color = Color(0xEE0F172A),
-                                    border = BorderStroke(1.dp, TerraFixColors.FixGreen.copy(alpha = 0.7f)),
-                                    shadowElevation = 6.dp,
-                                    modifier = Modifier
-                                        .align(Alignment.TopCenter)
-                                        .padding(top = 10.dp, start = 16.dp, end = 16.dp)
-                                        .clickable { startupUpToDateBanner = null }
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) { pad ->
+                            val drawerOverscrollConnection = remember(pagerState, drawerState) {
+                                object : NestedScrollConnection {
+                                    override fun onPostScroll(
+                                        consumed: Offset,
+                                        available: Offset,
+                                        source: NestedScrollSource
+                                    ): Offset {
+                                        if (pagerState.currentPage == 0 && available.x > 24f && !drawerState.isOpen) {
+                                            scope.launch { drawerState.open() }
+                                            return Offset(available.x, 0f)
+                                        }
+                                        return Offset.Zero
+                                    }
+                                }
+                            }
+                            Box(Modifier.padding(pad).fillMaxSize()) {
+                                HorizontalPager(
+                                    state = pagerState,
+                                    beyondViewportPageCount = 1,
+                                    key = { tabs[it].name },
+                                    modifier = Modifier.fillMaxSize().nestedScroll(drawerOverscrollConnection)
+                                ) { pageIdx ->
+                                    val activeTab = tabs[pageIdx]
+                                    val tiles = remember(activeTab, strings) { buildTabTiles(activeTab, strings, ::push) }
+                                    val tabTitle = when (activeTab) {
+                                        MainTab.PROJECT -> strings.tabProject
+                                        MainTab.SURVEY -> strings.tabSurvey
+                                        MainTab.CONFIG -> strings.tabConfig
+                                        MainTab.TOOLS -> strings.tabTools
+                                    }
+                                    ThemedTabContent(
+                                        tiles = tiles,
+                                        tabTitle = tabTitle,
+                                        projectName = activeProject?.name ?: "Proyek_Default",
+                                        crsName = activeCrs.name,
+                                        container = container,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                                startupUpToDateBanner?.let { banner ->
+                                    Surface(
+                                        shape = RoundedCornerShape(99.dp),
+                                        color = Color(0xEE0F172A),
+                                        border = BorderStroke(1.dp, TerraFixColors.FixGreen.copy(alpha = 0.7f)),
+                                        shadowElevation = 6.dp,
+                                        modifier = Modifier
+                                            .align(Alignment.TopCenter)
+                                            .padding(top = 10.dp, start = 16.dp, end = 16.dp)
+                                            .clickable { startupUpToDateBanner = null }
                                     ) {
-                                        Icon(Icons.Default.CheckCircle, contentDescription = null, tint = TerraFixColors.FixGreen, modifier = Modifier.size(16.dp))
-                                        Text(banner, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Icon(Icons.Default.CheckCircle, contentDescription = null, tint = TerraFixColors.FixGreen, modifier = Modifier.size(16.dp))
+                                            Text(banner, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                        }
                                     }
                                 }
                             }
                         }
                     }
                 }
-            }
-            // Project routes
-            Screen.Projects -> ProjectsScreen(container, ::pop)
-            Screen.CoordinateSystem -> CoordinateSystemScreen(container, ::pop)
-            Screen.SinglePointLoc -> SinglePointLocScreen(container, ::pop)
-            Screen.Points -> PointsScreen(
-                container = container,
-                onBack = ::pop,
-                onStakeout = { ptId -> push(Screen.PointStakeout(initialPointId = ptId)) },
-                onStakeoutCoord = { coord, label ->
-                    push(
-                        Screen.PointStakeout(
-                            initialTargetN = coord.north,
-                            initialTargetE = coord.east,
-                            initialTargetZ = coord.elev,
-                            initialTargetLabel = label
+                // Project routes
+                Screen.Projects -> ProjectsScreen(container, ::pop)
+                Screen.CoordinateSystem -> CoordinateSystemScreen(container, ::pop)
+                Screen.SinglePointLoc -> SinglePointLocScreen(container, ::pop)
+                Screen.Points -> PointsScreen(
+                    container = container,
+                    onBack = ::pop,
+                    onStakeout = { ptId -> push(Screen.PointStakeout(initialPointId = ptId)) },
+                    onStakeoutCoord = { coord, label ->
+                        push(
+                            Screen.PointStakeout(
+                                initialTargetN = coord.north,
+                                initialTargetE = coord.east,
+                                initialTargetZ = coord.elev,
+                                initialTargetLabel = label
+                            )
                         )
-                    )
-                }
-            )
-            Screen.LinesArcs -> LinesArcsScreen(container, onBack = ::pop, onStakeout = { id -> push(Screen.LineArcStakeout(id)) })
-            Screen.Images -> ImagesScreen(container, ::pop)
-            Screen.Codes -> CodesScreen(container, ::pop)
-            Screen.Layers -> LayersScreen(container, ::pop)
-            is Screen.ImportExport -> ImportExportScreen(container, screen.isExport, ::pop, onOpenMap = { push(Screen.MapSurvey) })
-            // Survey routes
-            Screen.MapSurvey -> MapSurveyScreen(container, ::pop)
-            Screen.PointSurvey -> PointSurveyScreen(container, ::pop)
-            Screen.AreaSurvey -> AreaSurveyScreen(container, ::pop)
-            is Screen.PointStakeout -> PointStakeoutScreen(
-                container = container,
-                initialPointId = screen.initialPointId,
-                initialCoord = if (screen.initialTargetN != null && screen.initialTargetE != null) {
-                    id.terrafix.rtk.core.geodesy.GridCoord(
-                        screen.initialTargetN,
-                        screen.initialTargetE,
-                        screen.initialTargetZ ?: 0.0
-                    )
-                } else null,
-                initialLabel = screen.initialTargetLabel,
-                onBack = ::pop
-            )
-            is Screen.LineArcStakeout -> LineArcStakeoutScreen(container, screen.initialLineId, ::pop)
-            Screen.SiteCalibration -> SiteCalibrationScreen(container, ::pop)
-            is Screen.BaseCorsShift -> BaseCorsShiftScreen(container, screen.isCors, ::pop)
-            // Config routes
-            Screen.ConnectInstrument -> ConnectInstrumentScreen(container, ::pop)
-            Screen.OneClickFixed -> OneClickFixedScreen(container, ::pop)
-            Screen.GnssRover -> GnssRoverScreen(container, ::pop)
-            Screen.GnssBase -> GnssBaseScreen(container, ::pop)
-            Screen.GnssStatic -> GnssStaticScreen(container, ::pop)
-            Screen.InstrumentInfo -> InstrumentInfoScreen(container, ::pop)
-            Screen.DriversCatalogWebUi -> DriversCatalogWebUiScreen(container, ::pop)
-            Screen.RawTerminal -> RawTerminalScreen(container, ::pop)
-            Screen.AdvancedConfig -> AdvancedConfigScreen(container, ::pop)
-            // Tools routes (all 17 live!)
-            Screen.InverseTool -> InverseScreen(container, ::pop)
-            Screen.AreaTool -> AreaToolScreen(container, ::pop)
-            Screen.TransformationTool -> TransformationScreen(container, ::pop)
-            Screen.AngleConversionTool -> AngleConversionScreen(::pop)
-            Screen.AreaSubdivisionTool -> AreaSubdivisionScreen(container, ::pop)
-            Screen.PlotDeedTool -> PlotDeedScreen(container, ::pop)
-            Screen.IntersectionTool -> IntersectionScreen(container, ::pop)
-            is Screen.PointLineOffsetTool -> PointToLineAndOffsetScreen(container, screen.isOffset, ::pop)
-            is Screen.DeflRotBisectTool -> DeflectionRotationBisectScreen(screen.mode, ::pop)
-            is Screen.DivideOrAverageTool -> DivideLineAndAverageScreen(container, screen.isAverage, ::pop)
-            is Screen.VolParamAdjTool -> VolumesAndMapAdjScreen(container, screen.mode, ::pop)
-            // Advanced Project & Survey routes
-            Screen.CadView -> CadViewScreen(container, ::pop)
-            is Screen.ControlVerifiedSurvey -> ControlAndVerifiedSurveyScreen(container, screen.isVerified, ::pop)
-            Screen.VisualSurvey -> VisualSurveyScreen(container, ::pop)
-            is Screen.SurfacesScreen -> SurfacesAndStakeoutScreen(container, screen.isStakeout, ::pop)
-            is Screen.RoadsScreen -> RoadsAndSideslopeScreen(container, screen.mode, ::pop)
-            Screen.FoundationStakeout -> FoundationStakeoutScreen(container, ::pop)
-            // Drawer routes
-            Screen.SoftwareSettings -> SoftwareSettingsScreen(container, ::pop)
-            Screen.BackupRestore -> BackupRestoreScreen(container, ::pop)
-            Screen.InterfaceStyle -> InterfaceStyleScreen(container, ::pop)
-            Screen.AudioPrompt -> AudioPromptScreen(container, ::pop)
-            Screen.LocalizationPacks -> LocalizationPackagesScreen(container, ::pop)
-            Screen.FieldGuide -> FieldGuideScreen(::pop)
-            Screen.DiagnosticsLog -> DiagnosticsLogScreen(container, ::pop)
-            Screen.AppUpdate -> AppUpdateScreen(container, ::pop)
-            Screen.LicensePaywall -> PaywallScreen(
-                status = licenseStatus,
-                isBlocking = false,
-                onUnlocked = { licenseStatus = it },
-                onBack = ::pop
-            )
-            is Screen.Phase2Preview -> Phase2PreviewScreen(screen.title, screen.description, ::pop)
+                    }
+                )
+                Screen.LinesArcs -> LinesArcsScreen(container, onBack = ::pop, onStakeout = { id -> push(Screen.LineArcStakeout(id)) })
+                Screen.Images -> ImagesScreen(container, ::pop)
+                Screen.Codes -> CodesScreen(container, ::pop)
+                Screen.Layers -> LayersScreen(container, ::pop)
+                is Screen.ImportExport -> ImportExportScreen(container, screen.isExport, ::pop, onOpenMap = { push(Screen.MapSurvey) })
+                // Survey routes
+                Screen.MapSurvey -> MapSurveyScreen(container, ::pop)
+                Screen.PointSurvey -> PointSurveyScreen(container, ::pop)
+                Screen.AreaSurvey -> AreaSurveyScreen(container, ::pop)
+                is Screen.PointStakeout -> PointStakeoutScreen(
+                    container = container,
+                    initialPointId = screen.initialPointId,
+                    initialCoord = if (screen.initialTargetN != null && screen.initialTargetE != null) {
+                        id.terrafix.rtk.core.geodesy.GridCoord(
+                            screen.initialTargetN,
+                            screen.initialTargetE,
+                            screen.initialTargetZ ?: 0.0
+                        )
+                    } else null,
+                    initialLabel = screen.initialTargetLabel,
+                    onBack = ::pop
+                )
+                is Screen.LineArcStakeout -> LineArcStakeoutScreen(container, screen.initialLineId, ::pop)
+                Screen.SiteCalibration -> SiteCalibrationScreen(container, ::pop)
+                is Screen.BaseCorsShift -> BaseCorsShiftScreen(container, screen.isCors, ::pop)
+                // Config routes
+                Screen.ConnectInstrument -> ConnectInstrumentScreen(container, ::pop)
+                Screen.OneClickFixed -> OneClickFixedScreen(container, ::pop)
+                Screen.GnssRover -> GnssRoverScreen(container, ::pop)
+                Screen.GnssBase -> GnssBaseScreen(container, ::pop)
+                Screen.GnssStatic -> GnssStaticScreen(container, ::pop)
+                Screen.InstrumentInfo -> InstrumentInfoScreen(container, ::pop)
+                Screen.DriversCatalogWebUi -> DriversCatalogWebUiScreen(container, ::pop)
+                Screen.RawTerminal -> RawTerminalScreen(container, ::pop)
+                Screen.AdvancedConfig -> AdvancedConfigScreen(container, ::pop)
+                // Tools routes (all 17 live!)
+                Screen.InverseTool -> InverseScreen(container, ::pop)
+                Screen.AreaTool -> AreaToolScreen(container, ::pop)
+                Screen.TransformationTool -> TransformationScreen(container, ::pop)
+                Screen.AngleConversionTool -> AngleConversionScreen(::pop)
+                Screen.AreaSubdivisionTool -> AreaSubdivisionScreen(container, ::pop)
+                Screen.PlotDeedTool -> PlotDeedScreen(container, ::pop)
+                Screen.IntersectionTool -> IntersectionScreen(container, ::pop)
+                is Screen.PointLineOffsetTool -> PointToLineAndOffsetScreen(container, screen.isOffset, ::pop)
+                is Screen.DeflRotBisectTool -> DeflectionRotationBisectScreen(screen.mode, ::pop)
+                is Screen.DivideOrAverageTool -> DivideLineAndAverageScreen(container, screen.isAverage, ::pop)
+                is Screen.VolParamAdjTool -> VolumesAndMapAdjScreen(container, screen.mode, ::pop)
+                // Advanced Project & Survey routes
+                Screen.CadView -> CadViewScreen(container, ::pop)
+                is Screen.ControlVerifiedSurvey -> ControlAndVerifiedSurveyScreen(container, screen.isVerified, ::pop)
+                Screen.VisualSurvey -> VisualSurveyScreen(container, ::pop)
+                is Screen.SurfacesScreen -> SurfacesAndStakeoutScreen(container, screen.isStakeout, ::pop)
+                is Screen.RoadsScreen -> RoadsAndSideslopeScreen(container, screen.mode, ::pop)
+                Screen.FoundationStakeout -> FoundationStakeoutScreen(container, ::pop)
+                // Drawer routes
+                Screen.SoftwareSettings -> SoftwareSettingsScreen(container, ::pop)
+                Screen.BackupRestore -> BackupRestoreScreen(container, ::pop)
+                Screen.InterfaceStyle -> InterfaceStyleScreen(container, ::pop)
+                Screen.AudioPrompt -> AudioPromptScreen(container, ::pop)
+                Screen.LocalizationPacks -> LocalizationPackagesScreen(container, ::pop)
+                Screen.FieldGuide -> FieldGuideScreen(::pop)
+                Screen.DiagnosticsLog -> DiagnosticsLogScreen(container, ::pop)
+                Screen.AppUpdate -> AppUpdateScreen(container, ::pop)
+                Screen.LicensePaywall -> PaywallScreen(
+                    status = licenseStatus,
+                    isBlocking = false,
+                    onUnlocked = { licenseStatus = it },
+                    onBack = ::pop
+                )
+                is Screen.Phase2Preview -> Phase2PreviewScreen(screen.title, screen.description, ::pop)
+            }
         }
     }
+}
+
+@Composable
+private fun LiveRtkBarHost(
+    container: AppContainer,
+    strings: AppStrings,
+    onMenuClick: () -> Unit,
+    onConnectClick: () -> Unit
+) {
+    val fix by container.gnss.fixState.collectAsState()
+    val ntrip by container.gnss.ntripStatus.collectAsState()
+    LiveRtkBar(
+        fix = fix,
+        ntrip = ntrip,
+        strings = strings,
+        onMenuClick = onMenuClick,
+        onConnectClick = onConnectClick
+    )
 }
 
 @Composable
@@ -482,8 +528,16 @@ private fun ThemedBottomDock(
                     ) {
                         items.forEach { (tab, label, icon) ->
                             val selected = activeTab == tab
-                            val pillColor = if (selected) visuals.navSelectedBg else Color.Transparent
-                            val fgColor = if (selected) visuals.navSelectedFg else visuals.navUnselectedFg
+                            val pillColor by animateColorAsState(
+                                targetValue = if (selected) visuals.navSelectedBg else Color.Transparent,
+                                animationSpec = tween(180),
+                                label = "dockPillBg"
+                            )
+                            val fgColor by animateColorAsState(
+                                targetValue = if (selected) visuals.navSelectedFg else visuals.navUnselectedFg,
+                                animationSpec = tween(180),
+                                label = "dockPillFg"
+                            )
                             Row(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(22.dp))
@@ -657,7 +711,7 @@ private fun ThemedTabContent(
     tabTitle: String,
     projectName: String,
     crsName: String,
-    fix: GnssFixState,
+    container: AppContainer,
     modifier: Modifier = Modifier
 ) {
     val visuals = LocalTerraFixVisuals.current
@@ -867,7 +921,8 @@ private fun ThemedTabContent(
                 modifier = modifier
             ) {
                 item {
-                    CockpitRadarCard(fix = fix, projectName = projectName)
+                    val liveFix by container.gnss.fixState.collectAsState()
+                    CockpitRadarCard(fix = liveFix, projectName = projectName)
                 }
                 itemsIndexed(tiles) { idx, tile ->
                     Surface(
@@ -1169,20 +1224,21 @@ private fun ThemedTabContent(
                                 Text(crsName, fontSize = 11.sp, color = Color(0xFF334155), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                val liveFix by container.gnss.fixState.collectAsState()
                                 Surface(
                                     shape = RoundedCornerShape(99.dp),
-                                    color = if (fix.fixQuality == FixQuality.FIXED) Color(0x2216A34A) else Color(0x22007AFF)
+                                    color = if (liveFix.fixQuality == FixQuality.FIXED) Color(0x2216A34A) else Color(0x22007AFF)
                                 ) {
                                     Text(
-                                        text = if (fix.connected) "SAT ${fix.satUsed}/${fix.satInView}" else "STANDBY",
+                                        text = if (liveFix.connected) "SAT ${liveFix.satUsed}/${liveFix.satInView}" else "STANDBY",
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (fix.fixQuality == FixQuality.FIXED) Color(0xFF15803D) else Color(0xFF007AFF),
+                                        color = if (liveFix.fixQuality == FixQuality.FIXED) Color(0xFF15803D) else Color(0xFF007AFF),
                                         modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
                                     )
                                 }
                                 Text(
-                                    text = if (fix.connected) String.format(Locale.US, "H:%.3fm", fix.hrms.coerceAtMost(99.9)) else "Siap Ukur",
+                                    text = if (liveFix.connected) String.format(Locale.US, "H:%.3fm", liveFix.hrms.coerceAtMost(99.9)) else "Siap Ukur",
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = Color(0xFF475569)

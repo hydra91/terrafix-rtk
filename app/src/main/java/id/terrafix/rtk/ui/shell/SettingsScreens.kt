@@ -44,33 +44,51 @@ import java.time.Instant
 @Composable
 fun SubScreenScaffold(title: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val visuals = id.terrafix.rtk.ui.theme.LocalTerraFixVisuals.current
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(title, fontWeight = FontWeight.Bold) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = visuals.headerBg,
-                    titleContentColor = visuals.headerFg,
-                    navigationIconContentColor = visuals.headerFg
-                )
+    Box(Modifier.fillMaxSize()) {
+        ThemedBackground(Modifier.fillMaxSize())
+        Scaffold(
+            containerColor = Color.Transparent,
+            topBar = {
+                Column {
+                    TopAppBar(
+                        title = {
+                            Text(
+                                title,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                            )
+                        },
+                        navigationIcon = {
+                            IconButton(onClick = onBack) {
+                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                            }
+                        },
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = visuals.headerBg,
+                            titleContentColor = visuals.headerFg,
+                            navigationIconContentColor = visuals.headerFg
+                        )
+                    )
+                    HorizontalDivider(
+                        thickness = 0.5.dp,
+                        color = if (visuals.isDark) Color(0x33FFFFFF) else Color(0x220F172A)
+                    )
+                }
+            }
+        ) { pad ->
+            Column(
+                modifier = Modifier
+                    .padding(pad)
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .imePadding()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                content = content
             )
         }
-    ) { pad ->
-        Column(
-            modifier = Modifier
-                .padding(pad)
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .navigationBarsPadding()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            content = content
-        )
     }
 }
 
@@ -715,11 +733,11 @@ fun AppUpdateScreen(container: AppContainer, onBack: () -> Unit) {
         Text("Riwayat Versi Terbaru (TerraFix RTK)", fontWeight = FontWeight.Bold)
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("v1.0.20 — Build Release R8 teroptimasi (jauh lebih mulus & ringan), font Plus Jakarta Sans + JetBrains Mono, transisi layar slide+fade, edge-to-edge & isolasi rekomposisi", style = MaterialTheme.typography.bodySmall)
                 Text("v1.0.19 — Pemisahan Titik Alat vs Titik Impor & Sudut Bidang DXF (semua bisa dicek koordinatnya & di-stakeout langsung), plus Stakeout Sisi Bidang DXF", style = MaterialTheme.typography.bodySmall)
                 Text("v1.0.18 — Zoom peta mulus 120fps (batched path + fallback tile), pilih & cek daftar koordinat titik proyek di Stakeout, pop-up auto-cek update saat buka aplikasi", style = MaterialTheme.typography.bodySmall)
                 Text("v1.0.17 — Fix freeze impor DXF (async batch DB), cache geometri + viewport culling, perbaikan cache tile HP layar tinggi & kontras tombol peta", style = MaterialTheme.typography.bodySmall)
                 Text("v1.0.16 — Pilihan CRS sebelum impor DXF/CSV/KML + auto-fokus & menu Lacak Peta", style = MaterialTheme.typography.bodySmall)
-                Text("v1.0.14 — Harga promo lisensi Pro permanen Rp 45.000 (Saweria Auto-Approve)", style = MaterialTheme.typography.bodySmall)
             }
         }
     }

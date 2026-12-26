@@ -32,13 +32,13 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Run unit tests & build APK
+      - name: Run unit tests & build optimized Release APK
         env:
           TERRAFIX_LICENSE_SECRET: ${{ secrets.TERRAFIX_LICENSE_SECRET }}
         run: |
           sed -i 's/\r$//' gradlew
           chmod +x gradlew
-          ./gradlew testDebugUnitTest assembleDebug
+          ./gradlew testDebugUnitTest assembleRelease
 
       - name: Prepare versioned APK & Changelog
         run: |
@@ -47,7 +47,7 @@ jobs:
             TAG="${{ github.event.inputs.tag }}"
           fi
           echo "RELEASE_TAG=${TAG}" >> $GITHUB_ENV
-          cp app/build/outputs/apk/debug/app-debug.apk "TerraFix-RTK-${TAG}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "TerraFix-RTK-${TAG}.apk"
           PREV_TAG=$(git describe --tags --abbrev=0 "${TAG}^" 2>/dev/null || echo "")
           if [ -n "$PREV_TAG" ]; then
             git log "${PREV_TAG}..${TAG}" --pretty=format:"• %s" > release_notes.txt

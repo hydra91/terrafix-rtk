@@ -13,8 +13,8 @@ android {
         applicationId = "id.terrafix.rtk"
         minSdk = 26
         targetSdk = 35
-        versionCode = 20
-        versionName = "1.0.19"
+        versionCode = 21
+        versionName = "1.0.20"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         val licenseSecret = (System.getenv("TERRAFIX_LICENSE_SECRET") ?: "DEV-LOCAL-ONLY").replace("\"", "\\\"")
         buildConfigField("String", "LICENSE_SECRET", "\"$licenseSecret\"")
@@ -35,7 +35,8 @@ android {
             signingConfig = signingConfigs.getByName("debug")
         }
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName("debug")
         }
